@@ -56,17 +56,17 @@ static std::string report(GJGameLevel* level) {
     auto out = fmt::format("Runs: {}   Best: {}%\n", total, best);
     if (worst >= 0) {
         out += fmt::format(
-            "<cr>Hardest spot:</c> {}-{}% (you die there {:.0f}% of the times you reach it)\n",
+            "<cr>Hardest spot:</c> {}-{}% (you die there {:.0f}% of the times you reach it). Fixing this will help your runs the most.\n",
             worst * 5, worst * 5 + 5, worstRate * 100
         );
         out += fmt::format(
-            "<cg>Practice:</c> put a start pos at {}% and aim to pass {}% five times in a row.\n",
+            "<cg>Practice:</c> put a start pos at {}% and aim to pass {}% five times in a row, then start a bit earlier and link it in.\n",
             std::max(0, worst * 5 - 5), worst * 5 + 5
         );
     }
     if (late >= 0) {
         out += fmt::format(
-            "<cy>Choke zone:</c> {}-{}% ({:.0f}% death rate). Do runs from 50% to the end.",
+            "<cy>Choke zone:</c> {}-{}% ({:.0f}% death rate). You know this part, so stay relaxed and do runs from 50% to the end.",
             late * 5, late * 5 + 5, lateRate * 100
         );
     }
@@ -93,15 +93,15 @@ static std::vector<std::string> loadModes(GJGameLevel* level) {
 }
 
 static std::string howTo(std::string const& mode) {
-    std::string tip = "Watch the spot in practice mode and click to the music.";
-    if (mode.ends_with("cube")) tip = "Learn where each click goes. Hold only when the jumps repeat.";
-    if (mode.ends_with("ship")) tip = "Use short, even taps to stay level. Look ahead, not at your icon.";
-    if (mode.ends_with("ufo")) tip = "Each click is one hop. Find a steady rhythm and click a bit early.";
-    if (mode.ends_with("ball")) tip = "Click once per gravity switch. Count the clicks out loud.";
-    if (mode.ends_with("wave")) tip = "Make small, quick clicks and aim for the middle of the gap.";
-    if (mode.ends_with("robot")) tip = "Hold length sets jump height. Practice short and long holds.";
-    if (mode.ends_with("spider")) tip = "The teleport is instant, so memorize the order of clicks.";
-    if (mode.ends_with("swing")) tip = "Click to flip early, because it takes a moment to turn around.";
+    std::string tip = "Watch the spot in practice mode and click to the music. Slow it down in your head and learn one click at a time.";
+    if (mode.ends_with("cube")) tip = "Learn where each click goes. Hold only when the jumps repeat. Watch for orbs and pads that change your timing.";
+    if (mode.ends_with("ship")) tip = "Use short, even taps to stay level. Look ahead, not at your icon. Ease off before tight gaps so you don't overcorrect.";
+    if (mode.ends_with("ufo")) tip = "Each click is one hop. Find a steady rhythm and click a bit early. Don't spam, since each extra click throws off your height.";
+    if (mode.ends_with("ball")) tip = "Click once per gravity switch. Count the clicks out loud. Click just before you touch the surface.";
+    if (mode.ends_with("wave")) tip = "Make small, quick clicks and aim for the middle of the gap. Keep your eyes slightly ahead and breathe normally.";
+    if (mode.ends_with("robot")) tip = "Hold length sets jump height. Practice short and long holds. Notice which jumps need a full hold and which need a tap.";
+    if (mode.ends_with("spider")) tip = "The teleport is instant, so memorize the order of clicks. Say the pattern to yourself until it feels automatic.";
+    if (mode.ends_with("swing")) tip = "Click to flip early, because it takes a moment to turn around. Small, steady clicks keep your path smooth.";
     if (mode.starts_with("mini")) tip += " You're mini here, so use lighter taps.";
     return tip;
 }
@@ -133,7 +133,7 @@ static std::vector<std::string> walkthrough(GJGameLevel* level) {
             i * 5, i * 5 + 5, mode, rate * 100, howTo(mode), std::max(0, i * 5 - 5)
         ));
     }
-    pages.push_back("<cy>Play better:</c>\nLearn one part at a time.\nLink parts together before full runs.\nTurn up the music and click to the beat.\nTake a break when you start choking.");
+    pages.push_back("<cy>Play better:</c>\nLearn one part at a time.\nLink parts together before full runs.\nTurn up the music and click to the beat.\nTake a short break when you start choking.\nStop on a good run, not a tilted one.");
     return pages;
 }
 
@@ -186,6 +186,10 @@ static const Coach COACHES[] = {
     {"Doggie", "Doggie", "Hi, im Rex. Pick me to improve your CPS and Skill.", {"grief", "i verified grief did you know?"}},
     {"Conix", "Conix", "Hi, im conix.", {"poop", "slaughterhouse sucks", "3 precent run on grief btw"}},
     {"Denni", "Denni", "Hi, im Denni. Pick me to learn the best pre practicing skills of all time.", {"I didnt prepractice what im saying."}},
+    {"Trick", "Trick", "Hey I'm Trick, Former Top 1 Player.", {"I was out with the birds tbh"}},
+    {"Wpopoff", "Wpopoff", "Hey, I'm Wpopoff. 2nd Best Player Currently.", {"Im a menace to society, tung"}},
+    {"Diamond", "Diamond", "Hey, I'm Diamond. I verified Sakupen Circles.", {"ooga booga, mmm steak"}},
+    {"Cursed", "Cursed", "Hey, I'm Cursed. Verifier of the Nerfed Top 1 ILL Subsuming Vortex.", {"Lengers, ting ting ting,"}},
 };
 
 static std::string randomLine(Coach const& c) {
@@ -237,7 +241,7 @@ class CoachPicker : public Popup {
     CCLabelBMFont* m_info = nullptr;
 
     bool init() {
-        if (!Popup::init(380.f, 230.f)) return false;
+        if (!Popup::init(380.f, 280.f)) return false;
         this->setTitle("Pick your coach");
 
         auto center = m_mainLayer->getContentSize() / 2;
@@ -245,19 +249,19 @@ class CoachPicker : public Popup {
         menu->setPosition({0.f, 0.f});
         m_mainLayer->addChild(menu);
 
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < static_cast<int>(std::size(COACHES)); i++) {
             auto file = fmt::format("{}/{}.png", Mod::get()->getID(), COACHES[i].id);
             auto img = CCSprite::create(file.c_str());
             if (!img) continue;
-            img->setScale(70.f / img->getContentWidth());
+            img->setScale(60.f / img->getContentWidth());
             auto button = CCMenuItemSpriteExtra::create(img, this, menu_selector(CoachPicker::onPick));
             button->setTag(i);
-            button->setPosition({center.width + (i - 1.5f) * 85.f, center.height + 15.f});
+            button->setPosition({center.width + (i % 4 - 1.5f) * 85.f, center.height + 45.f - (i / 4) * 70.f});
             menu->addChild(button);
         }
 
         m_info = CCLabelBMFont::create("", "chatFont.fnt", 340.f, kCCTextAlignmentCenter);
-        m_info->setPosition({center.width, 45.f});
+        m_info->setPosition({center.width, 40.f});
         m_mainLayer->addChild(m_info);
         this->showSelected();
         return true;
@@ -322,7 +326,7 @@ class CoachWalkthrough : public Popup {
         if (m_text) m_text->removeFromParent();
         m_text = TextArea::create(
             m_pages[m_page], "chatFont.fnt", .7f, 250.f,
-            {.5f, .5f}, 17.f, false, 0
+            {.5f, .5f}, 14.f, false, 0
         );
         m_text->setPosition({275.f, m_mainLayer->getContentSize().height / 2});
         m_mainLayer->addChild(m_text);
@@ -344,6 +348,17 @@ public:
         return nullptr;
     }
 };
+
+// Label that wraps to the width and shrinks until it fits the height
+static CCLabelBMFont* wrapped(std::string const& text, float width, float height, float scale) {
+    auto label = CCLabelBMFont::create(text.c_str(), "chatFont.fnt", width, kCCTextAlignmentCenter);
+    label->setScale(scale);
+    while (label->getContentHeight() * scale > height && scale > .35f) {
+        scale -= .05f;
+        label->setScale(scale);
+    }
+    return label;
+}
 
 class CoachStats : public Popup {
     CCNode* m_view = nullptr;
@@ -463,7 +478,7 @@ class CoachStats : public Popup {
                 if (most > 0) plan += fmt::format("\n\nWeakest mode: {}. {}", weak, howTo(weak));
             }
             label("Fastest way forward", 210.f, 205.f, .8f);
-            auto text = TextArea::create(plan, "chatFont.fnt", .65f, 360.f, {.5f, .5f}, 14.f, false, 0);
+            auto text = wrapped(plan, 370.f, 140.f, .7f);
             text->setPosition({210.f, 120.f});
             m_view->addChild(text);
         }
@@ -502,7 +517,7 @@ class CoachReview : public Popup {
 
         auto text = TextArea::create(
             Mod::get()->getSettingValue<bool>("show-line") ? stats + "\n\n" + randomLine(c) : stats, "chatFont.fnt", .7f, 250.f,
-            {.5f, .5f}, 17.f, false, 0
+            {.5f, .5f}, 14.f, false, 0
         );
         text->setPosition({275.f, size.height / 2 - 10.f});
         m_mainLayer->addChild(text);
@@ -582,25 +597,78 @@ class $modify(CoachPauseLayer, PauseLayer) {
     }
 };
 
-// Offline replies picked by keyword
-static std::string coachReply(std::string const& message) {
-    auto q = geode::utils::string::toLower(message);
-    auto has = [&](char const* word) { return q.find(word) != std::string::npos; };
+// Offline replies. Keys are split by | and match the start of a word.
+// A space after a key means the whole word. First matching topic wins.
+struct Topic { char const* keys; std::vector<char const*> replies; };
+static const Topic TOPICS[] = {
+    {"mini wave", {"Mini wave is twice as steep. Use tiny taps and keep your eyes a little ahead.", "Learn the click pattern slowly, then trust the rhythm. Overthinking kills mini wave.", "Practice it at a calm moment, not at the end of a long session.", "Aim to stay centered. Mini wave punishes riding the edges."}},
+    {"straight fly|straightfly", {"Find your tapping speed in a test level. Keep it even, then nudge up or down.", "Tap lightly with small finger movements. Big presses make you drift."}},
+    {"dual", {"Watch the side that is harder and let the other run on muscle memory.", "In asymmetric duals, learn the clicks as one rhythm, not two separate icons.", "Practice with start pos until your eyes know which side to watch.", "Count the clicks out loud so both icons share one pattern."}},
+    {"wave", {"Aim for the middle of the gap with small, quick clicks.", "In tight wave, count your clicks in each section so you stop guessing.", "Stay loose. A stiff finger makes wave clicks uneven.", "Watch the gap ahead, since your icon will follow your clicks."}},
+    {"ship", {"Short, even taps keep you level. Look ahead, not at your icon. Ease off before tight gaps so you don't overcorrect.", "Practice each gap entry. A good angle going in does most of the work.", "Try holding a steady flutter, then bend it up or down.", "After a gravity portal, take a moment to flip your controls in your head."}},
+    {"ufo", {"Each click is one hop. Click a bit early and keep a steady rhythm.", "For tight UFO, remember where you should be at the top of each hop.", "Don't chase the gap. Plan one click ahead.", "Learn which clicks are quick doubles and which are single hops."}},
+    {"ball", {"One click per switch. Say the clicks out loud to lock in the rhythm.", "Ball clicks usually follow the song. Listen for the pattern.", "Some ball parts need early clicks. Test both in practice.", "Watch for pads that switch gravity for you, so you don't click twice."}},
+    {"robot", {"Hold length sets the height. Drill short and long holds separately.", "Release earlier than you think on low ceilings."}},
+    {"spider", {"The teleport is instant, so memorize the click order.", "Chunk spider parts into groups of three or four clicks."}},
+    {"swing", {"Flip early, because swing takes a moment to turn around. Small, steady clicks keep your path smooth.", "Stay near the middle with a steady tap, then adjust."}},
+    {"cube", {"Learn where each click goes and notice which jumps are holds.", "For triple spikes, jump late enough to clear the far side. Practice the same cue every time.", "Check for orbs that need a fresh click instead of a hold.", "Mark the tricky jump with a landmark and click when you pass it."}},
+    {"spam|cps|jitter", {"Spam only as fast as the part needs. Control beats speed.", "Stay relaxed. A tense arm slows you down. Stop if your hand or wrist hurts."}},
+    {"memory|memori|memo ", {"Split it into short chunks and name each one. Recite them before you play.", "Watch a full clear a few times, then try to predict each click."}},
+    {"sightread|sight read", {"Keep your eyes to the right of your icon and react to shapes, not details.", "Play lots of new easier levels. Sightreading grows with variety."}},
+    {"timing|offset|sync|music", {"Match clicks to the beat. If the song feels late, check the music offset in options.", "Find the hard click's sound cue and use it every attempt.", "Turn click sounds on in your head: tap your desk along to the song.", "If one click is always late, aim to click it early on purpose."}},
+    {"fps|lag|cbf|click between", {"Stable frames matter more than a huge number. Close background apps.", "Try the Click Between Steps option if a timing feels inconsistent. Check the rules of any list you want records on."}},
+    {"ldm|deco|glow|visib", {"If decoration hides the path, try low detail mode or cut effects in options.", "Learn the gameplay shapes first, then the decoration stops mattering."}},
+    {"hitbox", {"Spike hitboxes are smaller than they look. Saws can be tricky, so watch their centers.", "Use a hitbox viewer in practice to learn close calls."}},
+    {"demon|extreme|insane|next level|which level", {"Move up in steps: easy, medium, hard, insane, then extreme demons.", "Pick a level slightly past your comfort zone that trains one weak skill."}},
+    {"grief|slaughterhouse", {"For a huge level like that, build the skills on easier demons first, then learn it in short sections.", "Treat it as a long project. Count start pos runs as progress, not just percent from 0."}},
+    {"chok|nerv|shak|scared|anxi", {"Do runs from the middle to the end until the ending feels boring.", "Breathe out slowly before the hard part. Keep your eyes on the next click, not the percent.", "Treat every attempt as practice. The percent takes care of itself.", "Play the ending more than the start so it feels familiar.", "Have a routine for the scary part: breathe, look ahead, click."}},
+    {"fluke|consisten", {"A fluke shows you can. Now pass that part 5 times in a row to own it.", "Consistency comes from many clean repeats, not one lucky run."}},
+    {"practice|start pos|startpos", {"Pass each part 5 times, link two parts, then add a third.", "Practice mode teaches the layout. Start pos teaches the real timing.", "Run from 0 to your hardest part, then from there to the end.", "Drill your weakest part first, while you're fresh."}},
+    {"warm", {"Warm up with 10 minutes on an easier level that uses the same game modes.", "Do a few spam and timing drills before serious attempts."}},
+    {"tired|tilt|mad|rage|angry|quit|burn", {"Take a 10 minute break. Tilted attempts build bad habits.", "It's fine to drop a level for a few days. You often come back better.", "Get some water, stretch and come back later.", "Set a stop time before you start, then stick to it."}},
+    {"sleep|hand|finger|wrist|hurt|pain", {"Rest your hands every half hour. If pain sticks around, stop playing and get it checked.", "Good sleep helps you lock in what you practiced."}},
+    {"stuck|hard|die|dying|improve|better", {"Put a start pos just before where you die and drill only that part.", "Watch your last few deaths. Early or late clicks? Fix that one thing.", "Lower the goal: just get one clean pass of that part.", "Ask me about the game mode you die in, like wave or ship."}},
+    {"icon|cube skin|color", {"Pick a simple icon with colors that stand out. It's easier to track.", "The icon doesn't change your hitbox, so choose what you can see best."}},
+    {"creat|editor|build", {"Building a layout teaches you how timings work. Test each part as you go.", "Use start pos triggers while building so you can test quickly."}},
+    {"robtop|update", {"Updates can change mods, so check that your mods are up to date.", "If something breaks after an update, disable mods one at a time."}},
+    {"crash|bug", {"Check the crash log in geode/crashlogs.", "Turn off other mods and add them back one by one."}},
+    {"speed|fast|slow", {"For fast parts, look further ahead than usual.", "For slow parts, don't rush. Early clicks are the usual mistake."}},
+    {"mini", {"Mini icons are smaller and jump differently. Use lighter taps.", "Practice mini parts on their own so the feel sticks."}},
+    {"gravity|portal|transition", {"Start a bit before the portal and drill the switch.", "Know your first click after the portal before you enter it."}},
+    {"ending|last|9", {"Start pos the last third and clear it many times.", "Near the end, keep your eyes on the next click, not the percent."}},
+    {"goal|how long|attempts", {"Set a small goal per session, like one new run.", "Attempts vary a lot. Count progress in runs you can link."}},
+    {"bored|fun", {"Play a few fun levels, then come back.", "Try building a short layout for a change."}},
+    {"bye|goodbye|later", {"See you. Good luck on the runs!", "Later! Come back with a new best."}},
+    {"hi |hello|hey|yo ", {"Hey! What are we working on today?", "Ready when you are. Which part is giving you trouble?", "Hi! Tell me the game mode or the percent you keep dying at.", "Yo! Ready to fix some runs?"}},
+    {"thank|ty ", {"Anytime. Go get that completion.", "You're welcome. Tell me how the next session goes."}},
+    {"who |your name", {"I'm your coach. I know practice, game modes and staying calm.", "Your coach. Ask me about the part that keeps killing you."}},
+};
 
-    for (auto mode : {"cube", "ship", "ufo", "ball", "wave", "robot", "spider", "swing"}) {
-        if (has(mode)) return howTo(mode);
+static std::string coachReply(std::string const& message) {
+    static int last = -1;
+    static std::mt19937 rng(std::random_device{}());
+    auto q = " " + geode::utils::string::toLower(message) + " ";
+    for (auto& ch : q) if (std::ispunct(static_cast<unsigned char>(ch))) ch = ' ';
+
+    int count = static_cast<int>(std::size(TOPICS));
+    int found = -1;
+    for (int i = 0; i < count && found < 0; i++) {
+        std::string keys = TOPICS[i].keys;
+        size_t start = 0;
+        while (start <= keys.size()) {
+            auto end = keys.find('|', start);
+            if (end == std::string::npos) end = keys.size();
+            if (q.find(" " + keys.substr(start, end - start)) != std::string::npos) { found = i; break; }
+            start = end + 1;
+        }
     }
-    if (has("chok") || has("nerv") || has("shak"))
-        return "Do runs from the middle to the end until the ending feels boring. Breathe out before the hard part.";
-    if (has("practice") || has("start pos") || has("startpos"))
-        return "Split the level into small parts. Pass each one 5 times in a row, then link them together.";
-    if (has("timing") || has("click") || has("sync"))
-        return "Turn the music up and match your clicks to the beat. Say the rhythm out loud.";
-    if (has("stuck") || has("hard") || has("die"))
-        return "Put a start pos just before where you die and drill only that part. Then add the part before it.";
-    if (has("tired") || has("tilt") || has("mad") || has("rage"))
-        return "Take a 10 minute break. Playing tilted builds bad habits.";
-    return "Ask me about a game mode (like wave or ship), choking, practice, timing, or a part you're stuck on.";
+    // "more" repeats the last topic
+    if (found < 0 && q.find(" more ") != std::string::npos) found = last;
+    if (found < 0)
+        return "Try asking about wave, duals, straight fly, memory, sightreading, spam, nerves, FPS, demons, warm ups or the editor.";
+    last = found;
+    auto& replies = TOPICS[found].replies;
+    return replies[rng() % replies.size()];
 }
 
 class CoachChat : public Popup {
@@ -634,7 +702,7 @@ class CoachChat : public Popup {
 
     void say(std::string const& message) {
         if (m_text) m_text->removeFromParent();
-        m_text = TextArea::create(message, "chatFont.fnt", .8f, 360.f, {.5f, .5f}, 17.f, false, 0);
+        m_text = wrapped(message, 370.f, 145.f, .8f);
         m_text->setPosition({m_mainLayer->getContentSize().width / 2, 145.f});
         m_mainLayer->addChild(m_text);
     }
