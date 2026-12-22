@@ -218,7 +218,7 @@ class CoachReview : public Popup {
 
         auto text = TextArea::create(
             stats + "\n\n" + c.line, "chatFont.fnt", .8f, 280.f,
-            {.5f, .5f}, 17.f, false
+            {.5f, .5f}, 17.f, false, 0
         );
         text->setPosition({265.f, size.height / 2 - 10.f});
         m_mainLayer->addChild(text);
