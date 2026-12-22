@@ -379,7 +379,7 @@ class CoachWalkthrough : public Popup {
         if (m_text) m_text->removeFromParent();
         m_text = TextArea::create(
             m_pages[m_page], "chatFont.fnt", .7f, 250.f,
-            {.5f, .5f}, 14.f, false
+            {.5f, .5f}, 14.f, false, 0
         );
         m_text->setPosition({275.f, m_mainLayer->getContentSize().height / 2});
         m_mainLayer->addChild(m_text);
@@ -401,17 +401,6 @@ public:
         return nullptr;
     }
 };
-
-// Label that wraps to the width and shrinks until it fits the height
-static CCLabelBMFont* wrapped(std::string const& text, float width, float height, float scale) {
-    auto label = CCLabelBMFont::create(text.c_str(), "chatFont.fnt", width, kCCTextAlignmentCenter);
-    label->setScale(scale);
-    while (label->getContentHeight() * scale > height && scale > .35f) {
-        scale -= .05f;
-        label->setScale(scale);
-    }
-    return label;
-}
 
 class CoachStats : public Popup {
     CCNode* m_view = nullptr;
@@ -536,7 +525,8 @@ class CoachStats : public Popup {
                 if (most > 0) plan += fmt::format("\n\nWeakest mode: {}. {}", weak, howTo(weak));
             }
             label("Fastest way forward", 210.f, 205.f, .8f);
-            auto text = wrapped(plan, 370.f, 140.f, .7f);
+            MDTextArea::create(plan, {370.f, 140.f});
+        text->setAnchorPoint({.5f, .5f});
             text->setPosition({210.f, 120.f});
             m_view->addChild(text);
         }
@@ -784,7 +774,8 @@ class CoachChat : public Popup {
 
     void say(std::string const& message) {
         if (m_text) m_text->removeFromParent();
-        m_text = wrapped(message, 290.f, 145.f, .8f);
+        MDTextArea::create(message, {290.f, 150.f});
+        m_text->setAnchorPoint({.5f, .5f});
         m_text->setPosition({255.f, 145.f});
         m_mainLayer->addChild(m_text);
     }
