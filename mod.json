@@ -1,7 +1,8 @@
 {
   "geode": "6.0.0",
   "gd": { "win": "2.2091", "android": "2.2091", "mac": "2.2091", "ios": "2.2091" },
-  "version": "v0.1.0",
+  "resources": { "files": ["resources/*.png"] },
+  "version": "v0.3.0",
   "id": "yourname.gd-coach",
   "name": "GD Coach",
   "developer": "YourName",

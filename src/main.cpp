@@ -103,26 +103,105 @@ class $modify(CoachPlayLayer, PlayLayer) {
     }
 };
 
+struct Coach { char const* id; char const* name; char const* bio; char const* line; };
+static const Coach COACHES[] = {
+    {"ace", "Ace", "Hi, im Ace. Pick me to improve your skill.", "GD Is always fun when your good at the game."},
+    {"rex", "Rex", "Hi, im Rex. Pick me to improve your CPS and Skill.", "grief"},
+    {"conix", "Conix", "Hi, im conix.", "poop"},
+    {"denni", "Denni", "Hi, im Denni. Pick me to learn the best pre practicing skills of all time.", "I didnt prepractice what im saying."},
+};
+
+static Coach const& currentCoach() {
+    auto id = Mod::get()->getSavedValue<std::string>("coach", "ace");
+    for (auto& c : COACHES) if (id == c.id) return c;
+    return COACHES[0];
+}
+
+class CoachPicker : public Popup {
+    CCLabelBMFont* m_info = nullptr;
+
+    bool init() {
+        if (!Popup::init(380.f, 230.f)) return false;
+        this->setTitle("Pick your coach");
+
+        auto center = m_mainLayer->getContentSize() / 2;
+        auto menu = CCMenu::create();
+        menu->setPosition({0.f, 0.f});
+        m_mainLayer->addChild(menu);
+
+        for (int i = 0; i < 4; i++) {
+            auto file = fmt::format("{}/{}.png", Mod::get()->getID(), COACHES[i].id);
+            auto img = CCSprite::create(file.c_str());
+            if (!img) continue;
+            img->setScale(70.f / img->getContentWidth());
+            auto button = CCMenuItemSpriteExtra::create(img, this, menu_selector(CoachPicker::onPick));
+            button->setTag(i);
+            button->setPosition({center.width + (i - 1.5f) * 85.f, center.height + 15.f});
+            menu->addChild(button);
+        }
+
+        m_info = CCLabelBMFont::create("", "chatFont.fnt", 340.f, kCCTextAlignmentCenter);
+        m_info->setPosition({center.width, 45.f});
+        m_mainLayer->addChild(m_info);
+        this->showSelected();
+        return true;
+    }
+
+    void showSelected() {
+        auto& c = currentCoach();
+        m_info->setString(fmt::format("{}\n{}", c.name, c.bio).c_str());
+    }
+
+    void onPick(CCObject* sender) {
+        Mod::get()->setSavedValue<std::string>("coach", COACHES[sender->getTag()].id);
+        this->showSelected();
+    }
+
+public:
+    static CoachPicker* create() {
+        auto ret = new CoachPicker();
+        if (ret->init()) {
+            ret->autorelease();
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
+};
+
 class $modify(CoachPauseLayer, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
-        auto menu = this->getChildByID("left-button-menu");
-        if (!menu) return;
-
+        // our own menu, so other mods' layouts can't hide the button
         auto button = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("Coach"), this,
             menu_selector(CoachPauseLayer::onCoach)
         );
         button->setID("coach-button"_spr);
+
+        auto menu = CCMenu::create();
+        menu->setID("coach-menu"_spr);
+        menu->setPosition({CCDirector::get()->getWinSize().width - 55.f, 35.f});
         menu->addChild(button);
-        menu->updateLayout();
+        this->addChild(menu, 10);
+
+        auto pick = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Coaches"), this,
+            menu_selector(CoachPauseLayer::onPicker)
+        );
+        pick->setPosition({-90.f, 0.f});
+        menu->addChild(pick);
     }
 
     void onCoach(CCObject*) {
         auto play = PlayLayer::get();
         if (!play) return;
-        FLAlertLayer::create(
-            nullptr, "GD Coach", report(play->m_level), "OK", nullptr, 380.f
-        )->show();
+        auto& c = currentCoach();
+        auto text = report(play->m_level) + "\n\n" + c.line;
+        FLAlertLayer::create(nullptr, c.name, text, "OK", nullptr, 380.f)->show();
+    }
+
+    void onPicker(CCObject*) {
+        CoachPicker::create()->show();
     }
 };
