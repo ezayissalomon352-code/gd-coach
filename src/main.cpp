@@ -3,6 +3,8 @@
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/ui/TextInput.hpp>
+#include <Geode/ui/MDTextArea.hpp>
+#include <Geode/ui/Notification.hpp>
 #include <random>
 
 using namespace geode::prelude;
@@ -164,10 +166,18 @@ class $modify(CoachPlayLayer, PlayLayer) {
     void destroyPlayer(PlayerObject* player, GameObject* object) {
         bool wasDead = player->m_isDead;
         auto mode = modeOf(player);
+        // the game's saved best, read before this death updates it
+        int oldBest = m_level->m_normalPercent.value();
         PlayLayer::destroyPlayer(player, object);
         if (!wasDead && player->m_isDead && tracking()) {
             int percent = std::min(this->getCurrentPercentInt(), 99);
             record(percent);
+            if (percent > oldBest && oldBest > 0) {
+                auto name = Mod::get()->getSavedValue<std::string>("coach", "Zoink");
+                Notification::create(
+                    fmt::format("{}: New best, {}%!", name, percent), NotificationIcon::Success
+                )->show();
+            }
             auto modes = loadModes(m_level);
             modes[std::clamp(percent / 5, 0, 19)] = mode;
             Mod::get()->setSavedValue("modes-" + levelKey(m_level), modes);
@@ -251,12 +261,17 @@ static void refreshButtons() {
 
 class CoachPicker : public Popup {
     CCLabelBMFont* m_info = nullptr;
+    CCLayerColor* m_marker = nullptr;
 
     bool init() {
         if (!Popup::init(380.f, 280.f)) return false;
         this->setTitle("Pick your coach");
 
         auto center = m_mainLayer->getContentSize() / 2;
+        // green square behind the selected coach
+        m_marker = CCLayerColor::create({80, 220, 120, 255}, 66.f, 66.f);
+        m_mainLayer->addChild(m_marker);
+
         auto menu = CCMenu::create();
         menu->setPosition({0.f, 0.f});
         m_mainLayer->addChild(menu);
@@ -281,6 +296,9 @@ class CoachPicker : public Popup {
     void showSelected() {
         auto& c = currentCoach();
         m_info->setString(fmt::format("{}\n{}", c.name, c.bio).c_str());
+        int i = static_cast<int>(&c - COACHES);
+        auto center = m_mainLayer->getContentSize() / 2;
+        m_marker->setPosition({center.width + (i % 4 - 1.5f) * 85.f - 33.f, center.height + 45.f - (i / 4) * 70.f - 33.f});
     }
 
     void onPick(CCObject* sender) {
@@ -387,6 +405,11 @@ class CoachStats : public Popup {
         );
         next->setPosition({210.f, 25.f});
         menu->addChild(next);
+        auto reset = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Reset"), this, menu_selector(CoachStats::onReset)
+        );
+        reset->setPosition({360.f, 25.f});
+        menu->addChild(reset);
         this->draw();
         return true;
     }
@@ -499,6 +522,23 @@ class CoachStats : public Popup {
         this->draw();
     }
 
+    void onReset(CCObject*) {
+        Ref<CoachStats> self = this;
+        createQuickPopup(
+            "Reset stats", "Delete the coach's saved runs for this level?", "Cancel", "Reset",
+            [self](auto, bool yes) {
+                if (!yes) return;
+                Mod::get()->setSavedValue(levelKey(self->m_lvl), Sessions{});
+                Mod::get()->setSavedValue("modes-" + levelKey(self->m_lvl), std::vector<std::string>(20));
+                // forget the current session too, or the old runs get saved back
+                if (auto play = PlayLayer::get()) {
+                    static_cast<CoachPlayLayer*>(play)->m_fields->started = false;
+                }
+                self->draw();
+            }
+        );
+    }
+
 public:
     static CoachStats* create(GJGameLevel* level) {
         auto ret = new CoachStats();
@@ -524,11 +564,13 @@ class CoachReview : public Popup {
             m_mainLayer->addChild(img);
         }
 
-        auto text = TextArea::create(
-            Mod::get()->getSettingValue<bool>("show-line") ? stats + "\n\n" + randomLine(c) : stats, "chatFont.fnt", .7f, 250.f,
-            {.5f, .5f}, 14.f, false, 0
+        // scrolls if it's too long, so it can't cover the buttons
+        auto text = MDTextArea::create(
+            Mod::get()->getSettingValue<bool>("show-line") ? stats + "\n\n" + randomLine(c) : stats,
+            {290.f, 150.f}
         );
-        text->setPosition({275.f, size.height / 2 - 10.f});
+        text->setAnchorPoint({.5f, .5f});
+        text->setPosition({260.f, size.height / 2});
         m_mainLayer->addChild(text);
 
         auto menu = CCMenu::create();
@@ -705,14 +747,20 @@ class CoachChat : public Popup {
         send->setPosition({size.width / 2 + 145.f, 35.f});
         menu->addChild(send);
 
+        if (auto img = portrait(c)) {
+            img->setScale(70.f / std::max(img->getContentWidth(), img->getContentHeight()));
+            img->setPosition({55.f, 145.f});
+            m_mainLayer->addChild(img);
+        }
+
         this->say("What do you want to work on?");
         return true;
     }
 
     void say(std::string const& message) {
         if (m_text) m_text->removeFromParent();
-        m_text = wrapped(message, 370.f, 145.f, .8f);
-        m_text->setPosition({m_mainLayer->getContentSize().width / 2, 145.f});
+        m_text = wrapped(message, 290.f, 145.f, .8f);
+        m_text->setPosition({255.f, 145.f});
         m_mainLayer->addChild(m_text);
     }
 
@@ -742,7 +790,7 @@ class $modify(CoachMenuLayer, MenuLayer) {
         auto menu = this->getChildByID("bottom-menu");
         if (!menu) return true;
         auto button = CCMenuItemSpriteExtra::create(
-            buttonArt("select", "Chat"), this, menu_selector(CoachMenuLayer::onChat)
+            buttonArt("chat", "Chat"), this, menu_selector(CoachMenuLayer::onChat)
         );
         button->setID("chat-button"_spr);
         menu->addChild(button);
