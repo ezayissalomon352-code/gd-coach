@@ -105,16 +105,48 @@ class $modify(CoachPlayLayer, PlayLayer) {
 
 struct Coach { char const* id; char const* name; char const* bio; char const* line; };
 static const Coach COACHES[] = {
-    {"ace", "Ace", "Hi, im Ace. Pick me to improve your skill.", "GD Is always fun when your good at the game."},
-    {"rex", "Rex", "Hi, im Rex. Pick me to improve your CPS and Skill.", "grief"},
-    {"conix", "Conix", "Hi, im conix.", "poop"},
-    {"denni", "Denni", "Hi, im Denni. Pick me to learn the best pre practicing skills of all time.", "I didnt prepractice what im saying."},
+    {"Zoink", "Zoink", "Hi, im Ace. Pick me to improve your skill.", "GD Is always fun when your good at the game.""I Hate Geometry Dash"},
+    {"Doggie", "Doggie", "Hi, im Rex. Pick me to improve your CPS and Skill.", "grief""i verified grief did you know?"},
+    {"Conix", "Conix", "Hi, im conix.", "poop""slaughterhouse sucks""3 precent run on grief btw"},
+    {"Denni", "Denni", "Hi, im Denni. Pick me to learn the best pre practicing skills of all time.", "I didnt prepractice what im saying."},
 };
 
 static Coach const& currentCoach() {
     auto id = Mod::get()->getSavedValue<std::string>("coach", "ace");
     for (auto& c : COACHES) if (id == c.id) return c;
     return COACHES[0];
+}
+
+// Button art for the selected coach, or a text button if they don't have any yet
+static CCNode* buttonArt(char const* kind, char const* label) {
+    auto box = CCNode::create();
+    box->setContentSize({55.f, 55.f});
+    auto file = fmt::format("{}/{}-{}.png", Mod::get()->getID(), currentCoach().id, kind);
+    CCSprite* art = CCSprite::create(file.c_str());
+    // missing files can come back as a fallback sprite, so check the real path too
+    bool found = art && CCFileUtils::get()->isFileExist(
+        CCFileUtils::get()->fullPathForFilename(file.c_str(), false)
+    );
+    CCNode* node = art;
+    if (found) {
+        node->setScale(55.f / art->getContentWidth());
+    } else {
+        node = ButtonSprite::create(label);
+        node->setScale(55.f / node->getContentWidth());
+    }
+    node->setPosition({27.5f, 27.5f});
+    box->addChild(node);
+    return box;
+}
+
+static void refreshButtons() {
+    auto scene = CCDirector::get()->getRunningScene();
+    if (auto b = typeinfo_cast<CCMenuItemSpriteExtra*>(scene->getChildByIDRecursive("coach-button"_spr))) {
+        b->setNormalImage(buttonArt("review", "Coach"));
+    }
+    if (auto b = typeinfo_cast<CCMenuItemSpriteExtra*>(scene->getChildByIDRecursive("select-button"_spr))) {
+        b->setNormalImage(buttonArt("select", "Coaches"));
+    }
 }
 
 class CoachPicker : public Popup {
@@ -155,6 +187,7 @@ class CoachPicker : public Popup {
     void onPick(CCObject* sender) {
         Mod::get()->setSavedValue<std::string>("coach", COACHES[sender->getTag()].id);
         this->showSelected();
+        refreshButtons();
     }
 
 public:
@@ -169,36 +202,70 @@ public:
     }
 };
 
+class CoachReview : public Popup {
+    bool init(std::string const& stats) {
+        if (!Popup::init(420.f, 260.f)) return false;
+        auto& c = currentCoach();
+        this->setTitle(c.name);
+        auto size = m_mainLayer->getContentSize();
+
+        auto file = fmt::format("{}/{}.png", Mod::get()->getID(), c.id);
+        if (auto img = CCSprite::create(file.c_str())) {
+            img->setScale(90.f / std::max(img->getContentWidth(), img->getContentHeight()));
+            img->setPosition({65.f, size.height / 2});
+            m_mainLayer->addChild(img);
+        }
+
+        auto text = TextArea::create(
+            stats + "\n\n" + c.line, "chatFont.fnt", .8f, 280.f,
+            {.5f, .5f}, 17.f, false
+        );
+        text->setPosition({265.f, size.height / 2 - 10.f});
+        m_mainLayer->addChild(text);
+        return true;
+    }
+
+public:
+    static CoachReview* create(std::string const& stats) {
+        auto ret = new CoachReview();
+        if (ret->init(stats)) {
+            ret->autorelease();
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
+};
+
 class $modify(CoachPauseLayer, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
         // our own menu, so other mods' layouts can't hide the button
         auto button = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Coach"), this,
+            buttonArt("review", "Coach"), this,
             menu_selector(CoachPauseLayer::onCoach)
         );
         button->setID("coach-button"_spr);
 
         auto menu = CCMenu::create();
         menu->setID("coach-menu"_spr);
-        menu->setPosition({CCDirector::get()->getWinSize().width - 55.f, 35.f});
+        menu->setPosition({CCDirector::get()->getWinSize().width - 40.f, 40.f});
         menu->addChild(button);
         this->addChild(menu, 10);
 
         auto pick = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Coaches"), this,
+            buttonArt("select", "Coaches"), this,
             menu_selector(CoachPauseLayer::onPicker)
         );
-        pick->setPosition({-90.f, 0.f});
+        pick->setID("select-button"_spr);
+        pick->setPosition({-62.f, 0.f});
         menu->addChild(pick);
     }
 
     void onCoach(CCObject*) {
         auto play = PlayLayer::get();
         if (!play) return;
-        auto& c = currentCoach();
-        auto text = report(play->m_level) + "\n\n" + c.line;
-        FLAlertLayer::create(nullptr, c.name, text, "OK", nullptr, 380.f)->show();
+        CoachReview::create(report(play->m_level))->show();
     }
 
     void onPicker(CCObject*) {
