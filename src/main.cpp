@@ -182,8 +182,8 @@ class $modify(CoachPlayLayer, PlayLayer) {
 
 struct Coach { char const* id; char const* name; char const* bio; std::vector<char const*> lines; };
 static const Coach COACHES[] = {
-    {"Zoink", "Zoink", "Hi, im Ace. Pick me to improve your skill.", {"GD Is always fun when your good at the game.", "I Hate Geometry Dash"}},
-    {"Doggie", "Doggie", "Hi, im Rex. Pick me to improve your CPS and Skill.", {"grief", "i verified grief did you know?"}},
+    {"Zoink", "Zoink", "Hi, im Zoink. Pick me to improve your skill.", {"GD Is always fun when your good at the game.", "I Hate Geometry Dash"}},
+    {"Doggie", "Doggie", "Hi, im Doggie. Pick me to improve your CPS and Skill.", {"grief", "i verified grief did you know?"}},
     {"Conix", "Conix", "Hi, im conix.", {"poop", "slaughterhouse sucks", "3 precent run on grief btw"}},
     {"Denni", "Denni", "Hi, im Denni. Pick me to learn the best pre practicing skills of all time.", {"I didnt prepractice what im saying."}},
     {"Trick", "Trick", "Hey I'm Trick, Former Top 1 Player.", {"I was out with the birds tbh"}},
@@ -191,6 +191,18 @@ static const Coach COACHES[] = {
     {"Diamond", "Diamond", "Hey, I'm Diamond. I verified Sakupen Circles.", {"ooga booga, mmm steak"}},
     {"Cursed", "Cursed", "Hey, I'm Cursed. Verifier of the Nerfed Top 1 ILL Subsuming Vortex.", {"Lengers, ting ting ting,"}},
 };
+
+// The coach's picture, or nullptr if the file isn't in the mod
+static CCSprite* portrait(Coach const& c) {
+    auto file = fmt::format("{}/{}.png", Mod::get()->getID(), c.id);
+    auto img = CCSprite::create(file.c_str());
+    // missing files can come back as a fallback sprite, so check the real path too
+    bool found = img && CCFileUtils::get()->isFileExist(
+        CCFileUtils::get()->fullPathForFilename(file.c_str(), false)
+    );
+    if (!found) log::warn("Missing coach image: {}", file);
+    return found ? img : nullptr;
+}
 
 static std::string randomLine(Coach const& c) {
     static std::mt19937 rng(std::random_device{}());
@@ -250,10 +262,9 @@ class CoachPicker : public Popup {
         m_mainLayer->addChild(menu);
 
         for (int i = 0; i < static_cast<int>(std::size(COACHES)); i++) {
-            auto file = fmt::format("{}/{}.png", Mod::get()->getID(), COACHES[i].id);
-            auto img = CCSprite::create(file.c_str());
-            if (!img) continue;
-            img->setScale(60.f / img->getContentWidth());
+            CCNode* img = portrait(COACHES[i]);
+            if (!img) img = ButtonSprite::create(COACHES[i].name);
+            img->setScale(60.f / std::max(img->getContentWidth(), img->getContentHeight()));
             auto button = CCMenuItemSpriteExtra::create(img, this, menu_selector(CoachPicker::onPick));
             button->setTag(i);
             button->setPosition({center.width + (i % 4 - 1.5f) * 85.f, center.height + 45.f - (i / 4) * 70.f});
@@ -302,8 +313,7 @@ class CoachWalkthrough : public Popup {
         this->setTitle(fmt::format("{}'s walkthrough", c.name).c_str());
         auto size = m_mainLayer->getContentSize();
 
-        auto file = fmt::format("{}/{}.png", Mod::get()->getID(), c.id);
-        if (auto img = CCSprite::create(file.c_str())) {
+        if (auto img = portrait(c)) {
             img->setScale(80.f / std::max(img->getContentWidth(), img->getContentHeight()));
             img->setPosition({55.f, size.height / 2});
             m_mainLayer->addChild(img);
@@ -508,8 +518,7 @@ class CoachReview : public Popup {
         this->setTitle(c.name);
         auto size = m_mainLayer->getContentSize();
 
-        auto file = fmt::format("{}/{}.png", Mod::get()->getID(), c.id);
-        if (auto img = CCSprite::create(file.c_str())) {
+        if (auto img = portrait(c)) {
             img->setScale(80.f / std::max(img->getContentWidth(), img->getContentHeight()));
             img->setPosition({55.f, size.height / 2});
             m_mainLayer->addChild(img);
