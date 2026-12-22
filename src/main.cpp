@@ -194,7 +194,7 @@ static Coach const& currentCoach() {
 // Button art for the selected coach, or a text button if they don't have any yet
 static CCNode* buttonArt(char const* kind, char const* label) {
     auto box = CCNode::create();
-    box->float size = setting("button-size");
+    float size = static_cast<float>(setting("button-size"));
     box->setContentSize({size, size});
     auto file = fmt::format("{}/{}-{}.png", Mod::get()->getID(), currentCoach().id, kind);
     CCSprite* art = CCSprite::create(file.c_str());
@@ -204,12 +204,12 @@ static CCNode* buttonArt(char const* kind, char const* label) {
     );
     CCNode* node = art;
     if (found) {
-    node->setScale(art->getContentWidth() / art->getContentWidth());
+    node->setScale(size / std::max(art->getContentWidth(), art->getContentHeight()));
     } else {
         node = ButtonSprite::create(label);
-        node->setScale(1.0f);
+        node->setScale(std::min(1.0f, size / node->getContentWidth()));
     }
-    node->setPosition({0.0f, 0.0f});
+    node->setPosition({size / 2.f, size / 2.f});
     box->addChild(node);
     return box;
 }
