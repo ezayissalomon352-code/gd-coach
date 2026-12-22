@@ -204,7 +204,7 @@ static CCNode* buttonArt(char const* kind, char const* label) {
     );
     CCNode* node = art;
     if (found) {
-        node->setScale(size / art->getContentWidth());
+    node->setScale(size / art->getContentWidth());
     } else {
         node = ButtonSprite::create(label);
         node->setScale(size / node->getContentWidth());
