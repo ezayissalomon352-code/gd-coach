@@ -26,6 +26,65 @@ static int setting(char const* key) {
     return static_cast<int>(Mod::get()->getSettingValue<int64_t>(key));
 }
 
+struct Coach { char const* id; char const* name; char const* bio; std::vector<char const*> lines; };
+static const Coach COACHES[] = {
+    {"Zoink", "Zoink", "Hi, im Zoink. Pick me to improve your skill.", {"GD Is always fun when your good at the game.", "I Hate Geometry Dash", "Just click on the beat, it's honestly free once you learn the pattern."}},
+    {"Doggie", "Doggie", "Hi, im Doggie. Pick me to improve your CPS and Skill.", {"grief", "i verified grief did you know?", "Yeah, that death hurt, take a breath. Now get back in there. You're closer than you think."}},
+    {"Conix", "Conix", "Hi, im conix.", {"poop", "slaughterhouse sucks", "3 precent run on grief btw", "Bro, what was that click?! Whatever, it worked. LOCK IN, WE ARE SO BACK!"}},
+    {"Denni", "Denni", "Hi, im Denni. Pick me to learn the best pre practicing skills of all time.", {"I didnt prepractice what im saying.", "Feel the sync of the song. The visual cues are telling you when to click."}},
+    {"Trick", "Trick", "Hey I'm Trick, Former Top 1 Player.", {"I was out with the birds tbh", "Don't play from zero yet. Get three consistent runs from the drop first."}},
+    {"Wpopoff", "Wpopoff", "Hey, I'm Wpopoff. 2nd Best Player Currently.", {"Im a menace to society, tung", "Stop hesitating! Trust your instincts and just send it!"}},
+    {"Diamond", "Diamond", "Hey, I'm Diamond. I verified Sakupen Circles.", {"ooga booga, mmm steak", "Stop looking at the percentage bar. Focus on the icon and breathe."}},
+    {"Cursed", "Cursed", "Hey, I'm Cursed. Verifier of the Nerfed Top 1 ILL Subsuming Vortex.", {"Lengers, ting ting ting,", "Fix the timing, don't just brute-force it."}},
+};
+
+// The coach's picture, or nullptr if the file isn't in the mod
+static CCSprite* portrait(Coach const& c) {
+    auto file = fmt::format("{}/{}.png", Mod::get()->getID(), c.id);
+    auto img = CCSprite::create(file.c_str());
+    // missing files can come back as a fallback sprite, so check the real path too
+    bool found = img && CCFileUtils::get()->isFileExist(
+        CCFileUtils::get()->fullPathForFilename(file.c_str(), false)
+    );
+    if (!found) log::warn("Missing coach image: {}", file);
+    return found ? img : nullptr;
+}
+
+static std::string randomLine(Coach const& c) {
+    static std::mt19937 rng(std::random_device{}());
+    std::uniform_int_distribution<size_t> pick(0, c.lines.size() - 1);
+    return c.lines[pick(rng)];
+}
+
+static Coach const& currentCoach() {
+    auto id = Mod::get()->getSavedValue<std::string>("coach", "ace");
+    for (auto& c : COACHES) if (id == c.id) return c;
+    return COACHES[0];
+}
+
+// How each coach talks, in the same order as COACHES
+struct Voice { char const* greet; char const* drill; char const* cheer; char const* best; char const* chat; };
+static const Voice VOICES[] = {
+    {"Zoink. What needs optimizing?", "Keep it simple.", "Find one click pattern that works and repeat it until it's automatic.", "New best. Just a matter of time.", "Consistency does the rest."},
+    {"Hey, it's Doggie. Rough one? Tell me.", "Time to grind.", "Deaths hurt. Take a breath, then get back in there.", "NEW BEST! All that grind is paying off!", "Don't you quit on me."},
+    {"BRO. What happened?! Talk to me.", "Okay okay, LOCK IN.", "Don't overthink it, we're SO back.", "NEW BEST?! WE ARE SO BACK!", "HUGE. Go go go!"},
+    {"Denni here. Let's find your flow.", "Listen to the song.", "Watch the visual cues and click with the rhythm, not from memory alone.", "New best. That flowed beautifully.", "Feel the sync."},
+    {"Trick here. Let's plan this properly.", "Don't play from zero yet.", "Build runs to the end, and stop before tilt sets in.", "New best. The plan is working.", "One step at a time."},
+    {"wPopoff! Ready to send it?", "No hesitating.", "Trust your instincts and commit to every click.", "NEW BEST! SEND IT!", "Full send!"},
+    {"Diamond. Speak.", "Focus.", "Ignore the percent. Watch the icon. Breathe.", "New best. Stay focused.", "Breathe."},
+    {"Cursed. Name the exact problem.", "Be precise.", "Check your release timing. Fix it, don't brute-force it.", "New best. Still room to tighten it.", "Precision first."},
+};
+
+static Voice const& voiceOf(Coach const& c) {
+    return VOICES[&c - COACHES];
+}
+
+// Where to practice. No start pos needed when the hard part is at the beginning.
+static std::string spot(int from, int to) {
+    if (from <= 0) return fmt::format("Start from the beginning and pass {}% five times in a row.", to);
+    return fmt::format("Set a start pos at {}% and pass {}% five times in a row.", from, to);
+}
+
 static std::string report(GJGameLevel* level) {
     auto sessions = load(level);
     int ends[21] = {};   // 5% sections, slot 20 = completions
@@ -61,9 +120,10 @@ static std::string report(GJGameLevel* level) {
             "<cr>Hardest spot:</c> {}-{}% (you die there {:.0f}% of the times you reach it). Fixing this will help your runs the most.\n",
             worst * 5, worst * 5 + 5, worstRate * 100
         );
+        auto& voice = voiceOf(currentCoach());
         out += fmt::format(
-            "<cg>Practice:</c> put a start pos at {}% and aim to pass {}% five times in a row, then start a bit earlier and link it in.\n",
-            std::max(0, worst * 5 - 5), worst * 5 + 5
+            "<cg>{}</c> {} {}\n",
+            voice.drill, spot(std::max(0, worst * 5 - 5), worst * 5 + 5), voice.cheer
         );
     }
     if (late >= 0) {
@@ -131,8 +191,9 @@ static std::vector<std::string> walkthrough(GJGameLevel* level) {
     for (auto& [rate, i] : parts) {
         auto mode = modes[i].empty() ? std::string("unknown mode") : modes[i];
         pages.push_back(fmt::format(
-            "<cr>{}-{}%</c> ({})\nYou die here {:.0f}% of the time.\n\n{}\n\n<cg>Drill:</c> start pos at {}%, pass it 5 times in a row.",
-            i * 5, i * 5 + 5, mode, rate * 100, howTo(mode), std::max(0, i * 5 - 5)
+            "<cr>{}-{}%</c> ({})\nYou die here {:.0f}% of the time.\n\n{}\n\n<cg>{}</c> {}",
+            i * 5, i * 5 + 5, mode, rate * 100, howTo(mode),
+            voiceOf(currentCoach()).drill, spot(std::max(0, i * 5 - 5), i * 5 + 5)
         ));
     }
     pages.push_back("<cy>Play better:</c>\nLearn one part at a time.\nLink parts together before full runs.\nTurn up the music and click to the beat.\nTake a short break when you start choking.\nStop on a good run, not a tilted one.");
@@ -173,9 +234,9 @@ class $modify(CoachPlayLayer, PlayLayer) {
             int percent = std::min(this->getCurrentPercentInt(), 99);
             record(percent);
             if (percent > oldBest && oldBest > 0) {
-                auto name = Mod::get()->getSavedValue<std::string>("coach", "Zoink");
+                auto& coach = currentCoach();
                 Notification::create(
-                    fmt::format("{}: New best, {}%!", name, percent), NotificationIcon::Success
+                    fmt::format("{}: {} {}%", coach.name, voiceOf(coach).best, percent), NotificationIcon::Success
                 )->show();
             }
             auto modes = loadModes(m_level);
@@ -189,42 +250,6 @@ class $modify(CoachPlayLayer, PlayLayer) {
         PlayLayer::levelComplete();
     }
 };
-
-struct Coach { char const* id; char const* name; char const* bio; std::vector<char const*> lines; };
-static const Coach COACHES[] = {
-    {"Zoink", "Zoink", "Hi, im Zoink. Pick me to improve your skill.", {"GD Is always fun when your good at the game.", "I Hate Geometry Dash"}},
-    {"Doggie", "Doggie", "Hi, im Doggie. Pick me to improve your CPS and Skill.", {"grief", "i verified grief did you know?"}},
-    {"Conix", "Conix", "Hi, im conix.", {"poop", "slaughterhouse sucks", "3 precent run on grief btw"}},
-    {"Denni", "Denni", "Hi, im Denni. Pick me to learn the best pre practicing skills of all time.", {"I didnt prepractice what im saying."}},
-    {"Trick", "Trick", "Hey I'm Trick, Former Top 1 Player.", {"I was out with the birds tbh"}},
-    {"Wpopoff", "Wpopoff", "Hey, I'm Wpopoff. 2nd Best Player Currently.", {"Im a menace to society, tung"}},
-    {"Diamond", "Diamond", "Hey, I'm Diamond. I verified Sakupen Circles.", {"ooga booga, mmm steak"}},
-    {"Cursed", "Cursed", "Hey, I'm Cursed. Verifier of the Nerfed Top 1 ILL Subsuming Vortex.", {"Lengers, ting ting ting,"}},
-};
-
-// The coach's picture, or nullptr if the file isn't in the mod
-static CCSprite* portrait(Coach const& c) {
-    auto file = fmt::format("{}/{}.png", Mod::get()->getID(), c.id);
-    auto img = CCSprite::create(file.c_str());
-    // missing files can come back as a fallback sprite, so check the real path too
-    bool found = img && CCFileUtils::get()->isFileExist(
-        CCFileUtils::get()->fullPathForFilename(file.c_str(), false)
-    );
-    if (!found) log::warn("Missing coach image: {}", file);
-    return found ? img : nullptr;
-}
-
-static std::string randomLine(Coach const& c) {
-    static std::mt19937 rng(std::random_device{}());
-    std::uniform_int_distribution<size_t> pick(0, c.lines.size() - 1);
-    return c.lines[pick(rng)];
-}
-
-static Coach const& currentCoach() {
-    auto id = Mod::get()->getSavedValue<std::string>("coach", "ace");
-    for (auto& c : COACHES) if (id == c.id) return c;
-    return COACHES[0];
-}
 
 // Button art for the selected coach, or a text button if they don't have any yet
 static CCNode* buttonArt(char const* kind, char const* label) {
@@ -495,8 +520,8 @@ class CoachStats : public Popup {
                 int from = std::max(0, worst * 5 - 5), to = worst * 5 + 5;
                 float now = reached[worst] * (1.f - rates[worst]) / total;
                 float better = reached[worst] * (1.f - rates[worst] / 2.f) / total;
-                plan = fmt::format("1. Drill {}% to {}% until you pass 5 in a row.\n2. Link {}% to {}%.\n",
-                    from, to, std::max(0, worst * 5 - 20), std::min(100, to + 5));
+                plan = fmt::format("1. {}\n2. Link {}% to {}%.\n",
+                    spot(from, to), std::max(0, worst * 5 - 20), std::min(100, to + 5));
                 if (best < 90) plan += fmt::format("3. Learn {}% to 100% with start pos, ending first.\n", best);
                 if (now > 0.f) plan += fmt::format("\nRuns past {}%: 1 in {:.0f}. Halve your deaths there and it is 1 in {:.0f}.",
                     to, 1.f / now, 1.f / better);
@@ -753,7 +778,7 @@ class CoachChat : public Popup {
             m_mainLayer->addChild(img);
         }
 
-        this->say("What do you want to work on?");
+        this->say(voiceOf(c).greet);
         return true;
     }
 
@@ -767,7 +792,7 @@ class CoachChat : public Popup {
     void onSend(CCObject*) {
         std::string message = m_input->getString();
         if (message.empty()) return;
-        this->say("You: " + message + "\n\n" + currentCoach().name + ": " + coachReply(message));
+        this->say("You: " + message + "\n\n" + currentCoach().name + ": " + coachReply(message) + " " + voiceOf(currentCoach()).chat);
         m_input->setString("");
     }
 
