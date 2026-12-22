@@ -200,6 +200,121 @@ static std::vector<std::string> walkthrough(GJGameLevel* level) {
     return pages;
 }
 
+static void coachNotify(std::string const& message, float time = 2.f) {
+    if (auto icon = portrait(currentCoach())) {
+        icon->setScale(20.f / std::max(icon->getContentWidth(), icon->getContentHeight()));
+        Notification::create(message, icon, time)->show();
+    } else {
+        Notification::create(message, NotificationIcon::Info, time)->show();
+    }
+}
+
+// local calendar day as a number, so streaks can compare days
+static int today() {
+    auto now = std::time(nullptr);
+    std::tm t = *std::localtime(&now);
+    t.tm_hour = 12;
+    t.tm_min = 0;
+    t.tm_sec = 0;
+    return static_cast<int>(std::mktime(&t) / 86400);
+}
+
+// daily = {day, target %, passes so far}
+static std::vector<int> loadDaily() {
+    auto d = Mod::get()->getSavedValue<std::vector<int>>("daily");
+    d.resize(3);
+    if (d[0] != today()) d = {0, 0, 0};
+    return d;
+}
+
+static void updateDaily(GJGameLevel* level, int percent) {
+    auto d = loadDaily();
+    if (d[0] == 0) {
+        // today's goal comes from the first level with enough runs
+        std::vector<int> runs;
+        for (auto& s : load(level)) runs.insert(runs.end(), s.begin(), s.end());
+        if (runs.size() < 10) return;
+        std::sort(runs.begin(), runs.end());
+        d = {today(), std::min(runs[runs.size() / 2] + 5, 100), 0};
+        Mod::get()->setSavedValue<std::string>("daily-key", levelKey(level));
+        Mod::get()->setSavedValue<std::string>("daily-name", std::string(level->m_levelName));
+        coachNotify(fmt::format("Daily challenge: reach {}% five times!", d[1]), 4.f);
+    } else if (Mod::get()->getSavedValue<std::string>("daily-key") == levelKey(level) && percent >= d[1] && d[2] < 5) {
+        d[2]++;
+        if (d[2] == 5) {
+            int last = Mod::get()->getSavedValue<int>("streak-day");
+            int streak = last == today() - 1 ? Mod::get()->getSavedValue<int>("streak") + 1 : 1;
+            Mod::get()->setSavedValue<int>("streak", streak);
+            Mod::get()->setSavedValue<int>("streak-day", today());
+            coachNotify(fmt::format("Challenge done! Streak: {}", streak), 4.f);
+        }
+    }
+    Mod::get()->setSavedValue("daily", d);
+}
+
+static std::string dailyText() {
+    auto d = loadDaily();
+    int last = Mod::get()->getSavedValue<int>("streak-day");
+    int streak = last >= today() - 1 ? Mod::get()->getSavedValue<int>("streak") : 0;
+    if (d[0] == 0) {
+        return fmt::format("Play a level with at least 10 runs to get today's challenge.\n\nStreak: {}", streak);
+    }
+    return fmt::format(
+        "Today on {}:\nReach {}% five times.\n\nDone: {}/5\nStreak: {}",
+        Mod::get()->getSavedValue<std::string>("daily-name"), d[1], d[2], streak
+    );
+}
+
+// remember every practiced level for the progress list
+static void rememberLevel(GJGameLevel* level) {
+    auto key = levelKey(level);
+    auto keys = Mod::get()->getSavedValue<std::vector<std::string>>("levels");
+    if (std::find(keys.begin(), keys.end(), key) != keys.end()) return;
+    keys.push_back(key);
+    Mod::get()->setSavedValue("levels", keys);
+    Mod::get()->setSavedValue<std::string>("name-" + key, std::string(level->m_levelName));
+}
+
+// three levels per page, newest first; numbers cover the last 10 sessions
+static std::vector<std::string> levelPages() {
+    auto keys = Mod::get()->getSavedValue<std::vector<std::string>>("levels");
+    std::vector<std::string> pages;
+    std::string page;
+    int count = 0;
+    for (auto it = keys.rbegin(); it != keys.rend(); ++it) {
+        int ends[21] = {};
+        int reached = 0, best = 0;
+        for (auto& s : Mod::get()->getSavedValue<Sessions>(*it)) {
+            for (int p : s) {
+                ends[std::clamp(p / 5, 0, 20)]++;
+                best = std::max(best, p);
+                reached++;
+            }
+        }
+        int worst = -1;
+        float worstRate = 0.f;
+        for (int i = 0; i < 20; i++) {
+            if (reached >= 5 && static_cast<float>(ends[i]) / reached > worstRate) {
+                worstRate = static_cast<float>(ends[i]) / reached;
+                worst = i;
+            }
+            reached -= ends[i];
+        }
+        auto hard = worst < 0 ? std::string("not enough runs") : fmt::format("{}-{}%", worst * 5, worst * 5 + 5);
+        page += fmt::format(
+            "<cy>{}</c>\nBest {}%  Hardest {}\n\n",
+            Mod::get()->getSavedValue<std::string>("name-" + *it), best, hard
+        );
+        if (++count % 3 == 0) {
+            pages.push_back(page);
+            page.clear();
+        }
+    }
+    if (!page.empty()) pages.push_back(page);
+    if (pages.empty()) pages.push_back("No levels yet. Play some runs first.");
+    return pages;
+}
+
 class $modify(CoachPlayLayer, PlayLayer) {
     struct Fields {
         Sessions sessions;
@@ -212,6 +327,7 @@ class $modify(CoachPlayLayer, PlayLayer) {
     }
 
     void record(int percent) {
+        rememberLevel(m_level);
         auto f = m_fields.self();
         if (!f->started) {
             f->sessions = load(m_level);
@@ -235,19 +351,60 @@ class $modify(CoachPlayLayer, PlayLayer) {
             record(percent);
             if (percent > oldBest && oldBest > 0) {
                 auto& coach = currentCoach();
-                Notification::create(
-                    fmt::format("{}: {} {}%", coach.name, voiceOf(coach).best, percent), NotificationIcon::Success
-                )->show();
+                auto message = fmt::format("{}: {} {}%", coach.name, voiceOf(coach).best, percent);
+                // remember it so the chat menu can show it too
+                Mod::get()->setSavedValue<std::string>(
+                    "last-best", fmt::format("{} (on {})", message, std::string(m_level->m_levelName))
+                );
+                if (auto icon = portrait(coach)) {
+                    icon->setScale(20.f / std::max(icon->getContentWidth(), icon->getContentHeight()));
+                    Notification::create(message, icon)->show();
+                } else {
+                    Notification::create(message, NotificationIcon::Success)->show();
+                }
+            } else if (Mod::get()->getSettingValue<bool>("run-ratings")) {
+                // only notable runs, so it doesn't pop up every death
+                if (percent >= setting("choke-percent")) {
+                    coachNotify(fmt::format("Choke at {}%. So close!", percent));
+                } else if (percent >= 20 && percent >= oldBest * 3 / 4) {
+                    coachNotify(fmt::format("Great run: {}%", percent));
+                }
             }
             auto modes = loadModes(m_level);
             modes[std::clamp(percent / 5, 0, 19)] = mode;
             Mod::get()->setSavedValue("modes-" + levelKey(m_level), modes);
+            updateDaily(m_level, percent);
         }
     }
 
     void levelComplete() {
-        if (tracking()) record(100);
+        if (tracking()) {
+            record(100);
+            updateDaily(m_level, 100);
+        }
         PlayLayer::levelComplete();
+    }
+
+    // session review when leaving a level
+    void onQuit() {
+        auto f = m_fields.self();
+        if (f->started && !f->sessions.back().empty()) {
+            auto& now = f->sessions.back();
+            int best = *std::max_element(now.begin(), now.end());
+            auto text = fmt::format("{} runs, best {}%.", now.size(), best);
+            if (f->sessions.size() > 1 && !f->sessions[f->sessions.size() - 2].empty()) {
+                auto& before = f->sessions[f->sessions.size() - 2];
+                int old = *std::max_element(before.begin(), before.end());
+                if (best > old) text += fmt::format(" Up from {}% last time!", old);
+                else if (best == old) text += " Same as last time.";
+                else text += fmt::format(" Last time you hit {}%.", old);
+            }
+            Mod::get()->setSavedValue<std::string>(
+                "last-session", fmt::format("Last session on {}: {}", std::string(m_level->m_levelName), text)
+            );
+            if (Mod::get()->getSettingValue<bool>("session-review")) coachNotify(text, 5.f);
+        }
+        PlayLayer::onQuit();
     }
 };
 
@@ -349,11 +506,12 @@ class CoachWalkthrough : public Popup {
     size_t m_page = 0;
     CCNode* m_text = nullptr;
 
-    bool init(std::vector<std::string> pages) {
+    bool init(std::vector<std::string> pages, std::string const& title) {
         if (!Popup::init(420.f, 260.f)) return false;
         m_pages = std::move(pages);
         auto& c = currentCoach();
-        this->setTitle(fmt::format("{}'s walkthrough", c.name).c_str());
+        auto heading = title.empty() ? fmt::format("{}'s walkthrough", c.name) : title;
+        this->setTitle(heading.c_str());
         auto size = m_mainLayer->getContentSize();
 
         if (auto img = portrait(c)) {
@@ -379,7 +537,7 @@ class CoachWalkthrough : public Popup {
         if (m_text) m_text->removeFromParent();
         m_text = TextArea::create(
             m_pages[m_page], "chatFont.fnt", .7f, 250.f,
-            {.5f, .5f}, 14.f, false
+            {.5f, .5f}, 14.f, false, 0
         );
         m_text->setPosition({275.f, m_mainLayer->getContentSize().height / 2});
         m_mainLayer->addChild(m_text);
@@ -391,9 +549,9 @@ class CoachWalkthrough : public Popup {
     }
 
 public:
-    static CoachWalkthrough* create(std::vector<std::string> pages) {
+    static CoachWalkthrough* create(std::vector<std::string> pages, std::string const& title = "") {
         auto ret = new CoachWalkthrough();
-        if (ret->init(std::move(pages))) {
+        if (ret->init(std::move(pages), title)) {
             ret->autorelease();
             return ret;
         }
@@ -768,7 +926,25 @@ class CoachChat : public Popup {
             m_mainLayer->addChild(img);
         }
 
-        this->say(voiceOf(c).greet);
+        std::string greeting = voiceOf(c).greet;
+        auto best = Mod::get()->getSavedValue<std::string>("last-best");
+        if (!best.empty()) greeting += "\n\n" + best;
+        auto session = Mod::get()->getSavedValue<std::string>("last-session");
+        if (!session.empty()) greeting += "\n\n" + session;
+        this->say(greeting);
+
+        auto daily = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Daily"), this, menu_selector(CoachChat::onDaily)
+        );
+        auto levels = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Levels"), this, menu_selector(CoachChat::onLevels)
+        );
+        daily->getNormalImage()->setScale(.55f);
+        levels->getNormalImage()->setScale(.55f);
+        daily->setPosition({325.f, 232.f});
+        levels->setPosition({382.f, 232.f});
+        menu->addChild(daily);
+        menu->addChild(levels);
         return true;
     }
 
@@ -778,6 +954,14 @@ class CoachChat : public Popup {
         m_text->setAnchorPoint({.5f, .5f});
         m_text->setPosition({255.f, 145.f});
         m_mainLayer->addChild(m_text);
+    }
+
+    void onDaily(CCObject*) {
+        this->say(dailyText());
+    }
+
+    void onLevels(CCObject*) {
+        CoachWalkthrough::create(levelPages(), "Your levels")->show();
     }
 
     void onSend(CCObject*) {
