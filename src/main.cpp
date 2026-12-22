@@ -525,7 +525,7 @@ class CoachStats : public Popup {
                 if (most > 0) plan += fmt::format("\n\nWeakest mode: {}. {}", weak, howTo(weak));
             }
             label("Fastest way forward", 210.f, 205.f, .8f);
-            MDTextArea::create(plan, {370.f, 140.f});
+            auto text = MDTextArea::create(plan, {370.f, 140.f});
         text->setAnchorPoint({.5f, .5f});
             text->setPosition({210.f, 120.f});
             m_view->addChild(text);
@@ -774,7 +774,7 @@ class CoachChat : public Popup {
 
     void say(std::string const& message) {
         if (m_text) m_text->removeFromParent();
-        MDTextArea::create(message, {290.f, 150.f});
+        m_text = MDTextArea::create(message, {290.f, 150.f});
         m_text->setAnchorPoint({.5f, .5f});
         m_text->setPosition({255.f, 145.f});
         m_mainLayer->addChild(m_text);
