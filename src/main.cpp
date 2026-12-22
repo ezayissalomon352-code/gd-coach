@@ -17,6 +17,10 @@ static Sessions load(GJGameLevel* level) {
     return Mod::get()->getSavedValue<Sessions>(levelKey(level));
 }
 
+static int setting(char const* key) {
+    return static_cast<int>(Mod::get()->getSettingValue<int64_t>(key));
+}
+
 static std::string report(GJGameLevel* level) {
     auto sessions = load(level);
     int ends[21] = {};   // 5% sections, slot 20 = completions
@@ -28,8 +32,9 @@ static std::string report(GJGameLevel* level) {
             total++;
         }
     }
-    if (total < 20) {
-        return fmt::format("Only {} runs so far. Play at least 20 from 0% so I can spot a pattern.", total);
+    int minRuns = setting("min-runs");
+    if (total < minRuns) {
+        return fmt::format("Only {} runs so far. Play at least {} from 0% so I can spot a pattern.", total, minRuns);
     }
 
     // death rate = deaths in a section / runs that reached it
@@ -40,7 +45,7 @@ static std::string report(GJGameLevel* level) {
         if (reached >= 5) {
             float rate = static_cast<float>(ends[i]) / reached;
             if (rate > worstRate) { worstRate = rate; worst = i; }
-            if (i >= 12 && rate > lateRate) { lateRate = rate; late = i; }
+            if (i >= setting("choke-percent") / 5 && rate > lateRate) { lateRate = rate; late = i; }
         }
         reached -= ends[i];
     }
@@ -63,6 +68,70 @@ static std::string report(GJGameLevel* level) {
         );
     }
     return out;
+}
+
+static std::string modeOf(PlayerObject* p) {
+    std::string mode = "cube";
+    if (p->m_isShip) mode = "ship";
+    else if (p->m_isBird) mode = "ufo";
+    else if (p->m_isBall) mode = "ball";
+    else if (p->m_isDart) mode = "wave";
+    else if (p->m_isRobot) mode = "robot";
+    else if (p->m_isSpider) mode = "spider";
+    else if (p->m_isSwing) mode = "swing";
+    if (p->m_vehicleSize < 1.f) mode = "mini " + mode;
+    return mode;
+}
+
+static std::vector<std::string> loadModes(GJGameLevel* level) {
+    auto modes = Mod::get()->getSavedValue<std::vector<std::string>>("modes-" + levelKey(level));
+    modes.resize(20);
+    return modes;
+}
+
+static std::string howTo(std::string const& mode) {
+    std::string tip = "Watch the spot in practice mode and click to the music.";
+    if (mode.ends_with("cube")) tip = "Learn where each click goes. Hold only when the jumps repeat.";
+    if (mode.ends_with("ship")) tip = "Use short, even taps to stay level. Look ahead, not at your icon.";
+    if (mode.ends_with("ufo")) tip = "Each click is one hop. Find a steady rhythm and click a bit early.";
+    if (mode.ends_with("ball")) tip = "Click once per gravity switch. Count the clicks out loud.";
+    if (mode.ends_with("wave")) tip = "Make small, quick clicks and aim for the middle of the gap.";
+    if (mode.ends_with("robot")) tip = "Hold length sets jump height. Practice short and long holds.";
+    if (mode.ends_with("spider")) tip = "The teleport is instant, so memorize the order of clicks.";
+    if (mode.ends_with("swing")) tip = "Click to flip early, because it takes a moment to turn around.";
+    if (mode.starts_with("mini")) tip += " You're mini here, so use lighter taps.";
+    return tip;
+}
+
+// One page per hard part, worst first, then general advice
+static std::vector<std::string> walkthrough(GJGameLevel* level) {
+    int ends[21] = {};
+    int reached = 0;
+    for (auto& s : load(level)) {
+        for (int p : s) {
+            ends[std::clamp(p / 5, 0, 20)]++;
+            reached++;
+        }
+    }
+    std::vector<std::pair<float, int>> parts;
+    for (int i = 0; i < 20; i++) {
+        if (reached >= 5 && ends[i] > 0) parts.push_back({static_cast<float>(ends[i]) / reached, i});
+        reached -= ends[i];
+    }
+    std::sort(parts.rbegin(), parts.rend());
+    if (parts.size() > 3) parts.resize(3);
+
+    auto modes = loadModes(level);
+    std::vector<std::string> pages;
+    for (auto& [rate, i] : parts) {
+        auto mode = modes[i].empty() ? std::string("unknown mode") : modes[i];
+        pages.push_back(fmt::format(
+            "<cr>{}-{}%</c> ({})\nYou die here {:.0f}% of the time.\n\n{}\n\n<cg>Drill:</c> start pos at {}%, pass it 5 times in a row.",
+            i * 5, i * 5 + 5, mode, rate * 100, howTo(mode), std::max(0, i * 5 - 5)
+        ));
+    }
+    pages.push_back("<cy>Play better:</c>\nLearn one part at a time.\nLink parts together before full runs.\nTurn up the music and click to the beat.\nTake a break when you start choking.");
+    return pages;
 }
 
 class $modify(CoachPlayLayer, PlayLayer) {
@@ -91,9 +160,14 @@ class $modify(CoachPlayLayer, PlayLayer) {
 
     void destroyPlayer(PlayerObject* player, GameObject* object) {
         bool wasDead = player->m_isDead;
+        auto mode = modeOf(player);
         PlayLayer::destroyPlayer(player, object);
         if (!wasDead && player->m_isDead && tracking()) {
-            record(std::min(this->getCurrentPercentInt(), 99));
+            int percent = std::min(this->getCurrentPercentInt(), 99);
+            record(percent);
+            auto modes = loadModes(m_level);
+            modes[std::clamp(percent / 5, 0, 19)] = mode;
+            Mod::get()->setSavedValue("modes-" + levelKey(m_level), modes);
         }
     }
 
@@ -107,7 +181,7 @@ struct Coach { char const* id; char const* name; char const* bio; char const* li
 static const Coach COACHES[] = {
     {"Zoink", "Zoink", "Hi, im Ace. Pick me to improve your skill.", "GD Is always fun when your good at the game.""I Hate Geometry Dash"},
     {"Doggie", "Doggie", "Hi, im Rex. Pick me to improve your CPS and Skill.", "grief""i verified grief did you know?"},
-    {"Conix", "Conix", "Hi, im conix.", "poop""slaughterhouse sucks""3 precent run on grief btw"},
+    {"Conix", "Conix", "Hi, im conix.", "poop " "slaughterhouse sucks " "3 precent run on grief btw"},
     {"Denni", "Denni", "Hi, im Denni. Pick me to learn the best pre practicing skills of all time.", "I didnt prepractice what im saying."},
 };
 
@@ -120,7 +194,8 @@ static Coach const& currentCoach() {
 // Button art for the selected coach, or a text button if they don't have any yet
 static CCNode* buttonArt(char const* kind, char const* label) {
     auto box = CCNode::create();
-    box->setContentSize({55.f, 55.f});
+    box->float size = setting("button-size");
+    box->setContentSize({size, size});
     auto file = fmt::format("{}/{}-{}.png", Mod::get()->getID(), currentCoach().id, kind);
     CCSprite* art = CCSprite::create(file.c_str());
     // missing files can come back as a fallback sprite, so check the real path too
@@ -129,12 +204,12 @@ static CCNode* buttonArt(char const* kind, char const* label) {
     );
     CCNode* node = art;
     if (found) {
-        node->setScale(55.f / art->getContentWidth());
+        node->setScale(size / art->getContentWidth());
     } else {
         node = ButtonSprite::create(label);
-        node->setScale(55.f / node->getContentWidth());
+        node->setScale(size / node->getContentWidth());
     }
-    node->setPosition({27.5f, 27.5f});
+    node->setPosition({size / 2, size / 2});
     box->addChild(node);
     return box;
 }
@@ -202,6 +277,65 @@ public:
     }
 };
 
+class CoachWalkthrough : public Popup {
+    std::vector<std::string> m_pages;
+    size_t m_page = 0;
+    CCNode* m_text = nullptr;
+
+    bool init(std::vector<std::string> pages) {
+        if (!Popup::init(420.f, 260.f)) return false;
+        m_pages = std::move(pages);
+        auto& c = currentCoach();
+        this->setTitle(fmt::format("{}'s walkthrough", c.name).c_str());
+        auto size = m_mainLayer->getContentSize();
+
+        auto file = fmt::format("{}/{}.png", Mod::get()->getID(), c.id);
+        if (auto img = CCSprite::create(file.c_str())) {
+            img->setScale(90.f / std::max(img->getContentWidth(), img->getContentHeight()));
+            img->setPosition({65.f, size.height / 2});
+            m_mainLayer->addChild(img);
+        }
+
+        auto menu = CCMenu::create();
+        menu->setPosition({0.f, 0.f});
+        m_mainLayer->addChild(menu);
+        auto next = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Next"), this, menu_selector(CoachWalkthrough::onNext)
+        );
+        next->setPosition({size.width / 2, 30.f});
+        menu->addChild(next);
+
+        this->showPage();
+        return true;
+    }
+
+    void showPage() {
+        if (m_text) m_text->removeFromParent();
+        m_text = TextArea::create(
+            m_pages[m_page], "chatFont.fnt", .8f, 280.f,
+            {.5f, .5f}, 17.f, false, 0
+        );
+        m_text->setPosition({265.f, m_mainLayer->getContentSize().height / 2});
+        m_mainLayer->addChild(m_text);
+    }
+
+    void onNext(CCObject*) {
+        m_page = (m_page + 1) % m_pages.size();
+        this->showPage();
+    }
+
+public:
+    static CoachWalkthrough* create(std::vector<std::string> pages) {
+        auto ret = new CoachWalkthrough();
+        if (ret->init(std::move(pages))) {
+            ret->autorelease();
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
+};
+
 class CoachReview : public Popup {
     bool init(std::string const& stats) {
         if (!Popup::init(420.f, 260.f)) return false;
@@ -217,12 +351,27 @@ class CoachReview : public Popup {
         }
 
         auto text = TextArea::create(
-            stats + "\n\n" + c.line, "chatFont.fnt", .8f, 280.f,
+            Mod::get()->getSettingValue<bool>("show-line") ? stats + "\n\n" + c.line : stats, "chatFont.fnt", .8f, 280.f,
             {.5f, .5f}, 17.f, false, 0
         );
         text->setPosition({265.f, size.height / 2 - 10.f});
         m_mainLayer->addChild(text);
+
+        auto menu = CCMenu::create();
+        menu->setPosition({0.f, 0.f});
+        m_mainLayer->addChild(menu);
+        auto walk = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Walkthrough"), this, menu_selector(CoachReview::onWalk)
+        );
+        walk->setPosition({size.width / 2, 30.f});
+        menu->addChild(walk);
         return true;
+    }
+
+    void onWalk(CCObject*) {
+        auto play = PlayLayer::get();
+        if (!play) return;
+        CoachWalkthrough::create(walkthrough(play->m_level))->show();
     }
 
 public:
@@ -249,7 +398,7 @@ class $modify(CoachPauseLayer, PauseLayer) {
 
         auto menu = CCMenu::create();
         menu->setID("coach-menu"_spr);
-        menu->setPosition({CCDirector::get()->getWinSize().width - 40.f, 40.f});
+        menu->setPosition({CCDirector::get()->getWinSize().width - setting("button-size") / 2.f - 12.f, setting("button-size") / 2.f + 12.f});
         menu->addChild(button);
         this->addChild(menu, 10);
 
@@ -258,7 +407,7 @@ class $modify(CoachPauseLayer, PauseLayer) {
             menu_selector(CoachPauseLayer::onPicker)
         );
         pick->setID("select-button"_spr);
-        pick->setPosition({-62.f, 0.f});
+        pick->setPosition({-setting("button-size") - 6.f, 0.f});
         menu->addChild(pick);
     }
 

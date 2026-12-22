@@ -1,10 +1,51 @@
 {
   "geode": "6.0.0",
-  "gd": { "win": "2.2091", "android": "2.2091", "mac": "2.2091", "ios": "2.2091" },
-  "resources": { "files": ["resources/*.png"] },
-  "version": "v0.3.2",
-  "id": "yourname.gd-coach",
+  "gd": {
+    "win": "2.2091",
+    "android": "2.2091",
+    "mac": "2.2091",
+    "ios": "2.2091"
+  },
+  "resources": {
+    "files": [
+      "resources/*.png"
+    ]
+  },
+  "version": "v0.4.0",
+  "id": "ezayis22.gd-coach",
   "name": "GD Coach",
-  "developer": "YourName",
-  "description": "Shows where you die most and what to practice."
+  "developer": "ezayis22",
+  "description": "A Geometry Dash coach that finds where you choke and walks you through it.",
+  "settings": {
+    "button-size": {
+      "type": "int",
+      "name": "Button size",
+      "description": "Size of the pause menu buttons.",
+      "default": 44,
+      "min": 30,
+      "max": 70
+    },
+    "min-runs": {
+      "type": "int",
+      "name": "Runs before review",
+      "description": "Runs needed before the coach gives advice.",
+      "default": 20,
+      "min": 5,
+      "max": 100
+    },
+    "choke-percent": {
+      "type": "int",
+      "name": "Choke zone starts at",
+      "description": "Deaths past this percent count as choking.",
+      "default": 60,
+      "min": 30,
+      "max": 90
+    },
+    "show-line": {
+      "type": "bool",
+      "name": "Coach lines",
+      "description": "Show your coach's line under the stats.",
+      "default": true
+    }
+  }
 }
