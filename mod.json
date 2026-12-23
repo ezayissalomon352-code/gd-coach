@@ -1,17 +1,17 @@
 {
-  "geode": "5.11.2",
+  "geode": "6.0.0",
   "gd": {
-    "win": "2.2081",
-    "android": "2.2081",
-    "mac": "2.2081",
-    "ios": "2.2081"
+    "win": "2.2091",
+    "android": "2.2091",
+    "mac": "2.2091",
+    "ios": "2.2091"
   },
   "resources": {
     "files": [
       "resources/*.png"
     ]
   },
-  "version": "v1.2.0",
+  "version": "v1.3.0",
   "id": "ezayis22.gd-coach",
   "name": "GD Coach",
   "developer": "ezayis22",
