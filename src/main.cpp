@@ -1989,7 +1989,7 @@ class CoachDebrief : public Popup {
 
         auto req = web::WebRequest();
         req.header("Authorization", "Bearer " + apiKey);
-        req.timeout(std::chrono::seconds(30));
+        req.timeout(asp::Duration::fromSecs(30));
         req.bodyJSON(matjson::makeObject({{"model", aiModel()}, {"messages", messages}}));
 
         this->setText("Writing your debrief...");
@@ -2232,7 +2232,7 @@ class CoachChat : public Popup {
 
         auto req = web::WebRequest();
         req.header("Authorization", "Bearer " + key);
-        req.timeout(std::chrono::seconds(20));
+        req.timeout(asp::Duration::fromSecs(20));
         req.bodyJSON(matjson::makeObject({{"model", aiModel()}, {"messages", messages}}));
 
         this->say(you + name + " is typing...");
