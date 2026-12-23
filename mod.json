@@ -20,6 +20,12 @@
   },
   "description": "A Geometry Dash coach that finds where you choke and walks you through it.",
   "settings": {
+    "ai-label": {
+      "type": "bool",
+      "name": "Show (AI) tag",
+      "description": "Show (AI) next to the coach name in chat replies.",
+      "default": false
+    },
     "ghost": {
       "type": "bool",
       "name": "Ghost of your best run",

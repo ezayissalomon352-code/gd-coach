@@ -1833,6 +1833,46 @@ static std::string autopsy(LabRun const& now, LabRun const& best) {
     return fmt::format("{} That was {:.2f} s before you died.", found, std::max(0.f, now.end - when));
 }
 
+// ===== Recorded runs for Run review (kept until you close the game) =====
+struct RunClip {
+    std::string level, mode, note;
+    int percent = 0;
+    LabRun run, best;
+};
+static std::vector<RunClip> s_clips;
+static std::vector<int> s_sessionRuns;
+static std::string s_sessionLevel;
+
+// keeps only the part of a run between two times
+static LabRun slice(LabRun const& run, float from, float to) {
+    LabRun out;
+    out.end = run.end;
+    for (auto& f : run.frames) if (f.t >= from && f.t <= to) out.frames.push_back(f);
+    for (auto& p : run.presses) if (p.t >= from && p.t <= to) out.presses.push_back(p);
+    return out;
+}
+
+static void saveClip(std::string const& level, int percent, std::string const& mode, LabRun const& run, LabRun const* best) {
+    if (level != s_sessionLevel) {
+        s_sessionLevel = level;
+        s_sessionRuns.clear();
+    }
+    s_sessionRuns.push_back(percent);
+
+    RunClip clip;
+    clip.level = level;
+    clip.percent = percent;
+    clip.mode = mode;
+    clip.run = slice(run, run.end - 3.f, run.end);
+    if (best && best->end > run.end + .25f) {
+        clip.best = slice(*best, run.end - 3.f, run.end + .5f);
+        clip.note = autopsy(run, *best);
+    }
+    if (clip.run.frames.size() < 2) return;
+    s_clips.push_back(std::move(clip));
+    if (s_clips.size() > 10) s_clips.erase(s_clips.begin());
+}
+
 class $modify(LabPlayLayer, PlayLayer) {
     struct Fields {
         LabRun now;
@@ -1910,12 +1950,17 @@ class $modify(LabPlayLayer, PlayLayer) {
                 this->getCurrentPercentInt(), autopsy(f->now, it->second)
             ));
         }
+        saveClip(
+            std::string(m_level->m_levelName), this->getCurrentPercentInt(), modeOf(player),
+            f->now, it != f->best.end() ? &it->second : nullptr
+        );
         this->keepIfBest();
     }
 
     void levelComplete() {
         if (this->labActive()) {
             m_fields->now.end = static_cast<float>(m_gameState.m_levelTime);
+            saveClip(std::string(m_level->m_levelName), 100, modeOf(m_player1), m_fields->now, nullptr);
             this->keepIfBest();
         }
         PlayLayer::levelComplete();
@@ -1993,6 +2038,228 @@ public:
     }
 };
 
+// ===== Run review: replay a recorded run and ask your coach about it =====
+class RunReview : public Popup {
+    async::TaskHolder<web::WebResponse> m_ai;
+    size_t m_index = 0;
+    float m_time = 0.f;
+    CCLabelBMFont* m_head = nullptr;
+    CCLabelBMFont* m_status = nullptr;
+    CCDrawNode* m_path = nullptr;
+    CCDrawNode* m_dot = nullptr;
+    CCNode* m_answer = nullptr;
+    TextInput* m_input = nullptr;
+    float m_minX = 0.f, m_minY = 0.f, m_scaleX = 1.f, m_scaleY = 1.f;
+
+    CCPoint at(LabFrame const& f) {
+        return {30.f + (f.x - m_minX) * m_scaleX, 108.f + (f.y - m_minY) * m_scaleY};
+    }
+
+    static LabFrame const& frameAt(LabRun const& run, float t) {
+        for (auto& f : run.frames) if (f.t >= t) return f;
+        return run.frames.back();
+    }
+
+    bool init() {
+        if (!Popup::init(420.f, 270.f)) return false;
+        this->setTitle("Run review");
+        if (s_clips.empty()) {
+            auto label = CCLabelBMFont::create("No runs recorded yet.\nPlay a level in normal mode first.", "bigFont.fnt");
+            label->setScale(.4f);
+            label->setPosition({210.f, 135.f});
+            m_mainLayer->addChild(label);
+            return true;
+        }
+        m_index = s_clips.size() - 1;
+
+        auto menu = CCMenu::create();
+        menu->setPosition({0.f, 0.f});
+        m_mainLayer->addChild(menu);
+        auto add = [&](char const* name, float width, CCPoint pos, SEL_MenuHandler callback) {
+            auto button = CCMenuItemSpriteExtra::create(cleanButton(name, width), this, callback);
+            button->setPosition(pos);
+            menu->addChild(button);
+        };
+        add("<", 34.f, {30.f, 225.f}, menu_selector(RunReview::onPrev));
+        add(">", 34.f, {390.f, 225.f}, menu_selector(RunReview::onNext));
+        add("Ask run", 110.f, {80.f, 25.f}, menu_selector(RunReview::onAskRun));
+        add("Ask session", 120.f, {210.f, 25.f}, menu_selector(RunReview::onAskSession));
+        add("Replay", 110.f, {340.f, 25.f}, menu_selector(RunReview::onReplay));
+
+        m_head = CCLabelBMFont::create("", "goldFont.fnt");
+        m_head->setPosition({210.f, 225.f});
+        m_mainLayer->addChild(m_head);
+        m_status = CCLabelBMFont::create("", "chatFont.fnt");
+        m_status->setPosition({210.f, 90.f});
+        m_mainLayer->addChild(m_status);
+        m_path = CCDrawNode::create();
+        m_mainLayer->addChild(m_path);
+        m_dot = CCDrawNode::create();
+        m_dot->drawDot({0.f, 0.f}, 5.f, {1.f, 1.f, 1.f, 1.f});
+        m_mainLayer->addChild(m_dot);
+
+        m_input = TextInput::create(300.f, "Ask: how do I fix this?", "chatFont.fnt");
+        m_input->setCommonFilter(CommonFilter::Any);
+        m_input->setMaxCharCount(150);
+        m_input->setPosition({210.f, 60.f});
+        m_mainLayer->addChild(m_input);
+
+        this->showRun();
+        this->schedule(schedule_selector(RunReview::tick));
+        return true;
+    }
+
+    void showRun() {
+        m_ai.cancel();
+        auto& clip = s_clips[m_index];
+        m_head->setString(fmt::format("Run {}/{}: {}% ({})", m_index + 1, s_clips.size(), clip.percent, clip.mode).c_str());
+        m_head->limitLabelWidth(300.f, .7f, .2f);
+
+        // fit both paths into the box
+        float minX = clip.run.frames.front().x, maxX = minX;
+        float minY = clip.run.frames.front().y, maxY = minY;
+        for (auto* run : {&clip.run, &clip.best}) {
+            for (auto& f : run->frames) {
+                minX = std::min(minX, f.x);
+                maxX = std::max(maxX, f.x);
+                minY = std::min(minY, f.y);
+                maxY = std::max(maxY, f.y);
+            }
+        }
+        m_minX = minX;
+        m_minY = minY;
+        m_scaleX = 360.f / std::max(1.f, maxX - minX);
+        m_scaleY = 90.f / std::max(90.f, maxY - minY);
+
+        m_path->clear();
+        auto line = [&](LabRun const& run, ccColor4F color) {
+            for (size_t i = 1; i < run.frames.size(); i++) {
+                m_path->drawSegment(this->at(run.frames[i - 1]), this->at(run.frames[i]), 1.f, color);
+            }
+        };
+        line(clip.best, {.3f, .9f, .4f, .6f});
+        line(clip.run, {1.f, .8f, .2f, 1.f});
+        // blue dots are presses, red dots are releases
+        for (auto& p : clip.run.presses) {
+            ccColor4F color = p.down ? ccColor4F{.3f, .7f, 1.f, 1.f} : ccColor4F{1.f, .3f, .3f, 1.f};
+            m_path->drawDot(this->at(frameAt(clip.run, p.t)), 3.f, color);
+        }
+        this->onReplay(nullptr);
+    }
+
+    void tick(float dt) {
+        if (s_clips.empty() || !m_path->isVisible()) return;
+        auto& run = s_clips[m_index].run;
+        m_time += dt * .5f; // half speed
+        if (m_time > run.end + .4f) m_time = run.frames.front().t;
+        float t = std::min(m_time, run.end);
+        m_dot->setPosition(this->at(frameAt(run, t)));
+        bool holding = false;
+        for (auto& p : run.presses) if (p.t <= t) holding = p.down;
+        m_status->setString(fmt::format(
+            "{:.2f} s before death   {}", std::max(0.f, run.end - t), holding ? "HOLDING" : "released"
+        ).c_str());
+        m_status->setScale(.6f);
+    }
+
+    void showReplay(bool on) {
+        m_path->setVisible(on);
+        m_dot->setVisible(on);
+        m_status->setVisible(on);
+        if (m_answer) {
+            m_answer->removeFromParent();
+            m_answer = nullptr;
+        }
+    }
+
+    void onReplay(CCObject*) {
+        this->showReplay(true);
+        m_time = s_clips[m_index].run.frames.front().t;
+    }
+
+    void onPrev(CCObject*) {
+        m_index = (m_index + s_clips.size() - 1) % s_clips.size();
+        this->showRun();
+    }
+
+    void onNext(CCObject*) {
+        m_index = (m_index + 1) % s_clips.size();
+        this->showRun();
+    }
+
+    void answer(std::string const& text) {
+        this->showReplay(false);
+        m_answer = MDTextArea::create(text, {370.f, 125.f});
+        m_answer->setAnchorPoint({.5f, .5f});
+        m_answer->setPosition({210.f, 145.f});
+        m_mainLayer->addChild(m_answer);
+    }
+
+    static std::string clicks(LabRun const& run, float death) {
+        std::string out;
+        for (auto& p : run.presses) {
+            if (p.t < death - 2.f) continue;
+            out += fmt::format(" {} {:.2f}s;", p.down ? "press" : "release", death - p.t);
+            if (out.size() > 350) break;
+        }
+        return out.empty() ? " none" : out;
+    }
+
+    void ask(std::string const& data, std::string const& fallback, char const* standard) {
+        if (!aiOn()) {
+            this->answer(fallback + "\n\nTurn on AI chat in the mod settings to ask your coach.");
+            return;
+        }
+        std::string question = m_input->getString();
+        if (question.empty()) question = standard;
+        auto req = aiRequest(question, data, "chat");
+        this->answer("Your coach is looking at it...");
+        m_ai.spawn(req.post(AI_SERVER), [this, fallback](web::WebResponse res) {
+            auto json = res.json().unwrapOr(matjson::Value());
+            auto reply = json["reply"].asString().unwrapOr("");
+            if (!res.ok() || reply.empty()) {
+                this->answer(fallback + fmt::format("\n\n(AI unavailable, error {})", res.code()));
+                return;
+            }
+            this->answer(std::string(currentCoach().name) + ": " + reply);
+        });
+    }
+
+    void onAskRun(CCObject*) {
+        auto& clip = s_clips[m_index];
+        auto note = clip.note.empty() ? std::string("No further run to compare with.") : clip.note;
+        auto data = fmt::format(
+            "One recorded run. Level: {}. Died at {}% in {}. {}\nTimes are seconds before death.\nThis run:{}",
+            clip.level, clip.percent, clip.mode, note, clicks(clip.run, clip.run.end)
+        );
+        if (!clip.best.frames.empty()) data += "\nBest run at the same spot:" + clicks(clip.best, clip.run.end);
+        this->ask(data, fmt::format("Died at {}% in {}.\n{}", clip.percent, clip.mode, note), "How do I fix this run?");
+    }
+
+    void onAskSession(CCObject*) {
+        std::string list;
+        size_t from = s_sessionRuns.size() > 50 ? s_sessionRuns.size() - 50 : 0;
+        for (size_t i = from; i < s_sessionRuns.size(); i++) list += fmt::format(" {}", s_sessionRuns[i]);
+        int best = *std::max_element(s_sessionRuns.begin(), s_sessionRuns.end());
+        auto summary = fmt::format("Level: {}. Runs: {}. Best: {}%.", s_sessionLevel, s_sessionRuns.size(), best);
+        this->ask(
+            "Play session. " + summary + "\nPercent reached in each run, oldest first:" + list,
+            summary, "How did my session go and what should I fix?"
+        );
+    }
+
+public:
+    static RunReview* create() {
+        auto ret = new RunReview();
+        if (ret->init()) {
+            ret->autorelease();
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
+};
+
 // ===== Coach menu: similar features grouped together =====
 class CoachHub : public Popup {
     bool init() {
@@ -2005,7 +2272,7 @@ class CoachHub : public Popup {
         static char const* HEADS[] = {"Analyze", "Train", "Progress"};
         static char const* NAMES[3][4] = {
             {"Stats", "Click autopsy", "Graphs", "AI debrief"},
-            {"Training", "Practice plan", "Daily", nullptr},
+            {"Training", "Practice plan", "Daily", "Run review"},
             {"Levels", "Achievements", "Certificate", "Mood"},
         };
         for (int col = 0; col < 3; col++) {
@@ -2050,6 +2317,7 @@ class CoachHub : public Popup {
             case 10: CoachTrain::create()->show(); break;
             case 11: this->page(key.empty() ? none : planText(key), "Practice plan"); break;
             case 12: this->page(dailyText(), "Daily challenge"); break;
+            case 13: RunReview::create()->show(); break;
             case 20: CoachWalkthrough::create(levelPages(), "Your levels")->show(); break;
             case 21: this->page(achievementText(), "Achievements"); break;
             case 22: {
@@ -2111,6 +2379,13 @@ class CoachChat : public Popup {
         this->setTitle(fmt::format("Chat with {}", c.name).c_str());
         auto size = m_mainLayer->getContentSize();
 
+        if (aiOn()) {
+            auto note = CCLabelBMFont::create("AI coach, not the real player", "chatFont.fnt");
+            note->setScale(.45f);
+            note->setOpacity(150);
+            note->setPosition({m_mainLayer->getContentSize().width / 2, 12.f});
+            m_mainLayer->addChild(note);
+        }
         m_input = TextInput::create(280.f, "Ask about a strategy", "chatFont.fnt");
         m_input->setCommonFilter(CommonFilter::Any);
         m_input->setMaxCharCount(60);
@@ -2202,7 +2477,8 @@ class CoachChat : public Popup {
                 this->say(you + name + ": " + backup + fmt::format("\n\n(AI unavailable, error {})", res.code()));
                 return;
             }
-            this->say(you + name + " (AI): " + reply);
+            auto tag = Mod::get()->getSettingValue<bool>("ai-label") ? " (AI): " : ": ";
+            this->say(you + name + tag + reply);
         });
     }
 
