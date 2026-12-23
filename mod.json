@@ -26,24 +26,11 @@
       "description": "Show a see-through icon replaying your furthest run from the same start.",
       "default": false
     },
-    "ai-key": {
-      "type": "string",
-      "name": "AI key",
-      "description": "Your own API key. Leave empty to use the built-in replies. Never share it.",
-      "default": ""
-    },
-    "ai-provider": {
-      "type": "string",
-      "name": "AI provider",
-      "description": "Which company your key is from.",
-      "default": "openai",
-      "one-of": ["openai", "gemini", "groq", "openrouter", "anthropic"]
-    },
-    "ai-model": {
-      "type": "string",
-      "name": "AI model",
-      "description": "Leave empty to use the default for your provider.",
-      "default": ""
+    "ai-chat": {
+      "type": "bool",
+      "name": "AI chat",
+      "description": "Sends your chat messages and level stats to an online AI. Do not type personal information.",
+      "default": false
     },
     "button-size": {
       "type": "int",

@@ -1771,44 +1771,23 @@ static std::string chatTag() {
     return std::string(" ") + voiceOf(currentCoach()).chat;
 }
 
-// AI chat. The key is typed into the mod's settings, never written in this file.
-static std::string aiSetting(char const* id) {
-    return Mod::get()->getSettingValue<std::string>(id);
+// AI chat goes through your own Cloudflare Worker, so there is no key in the mod.
+static std::string const AI_SERVER = "https://gd-coach-chat.ezayissalomon352.workers.dev";
+
+static bool aiOn() {
+    return Mod::get()->getSettingValue<bool>("ai-chat") && AI_SERVER.starts_with("https://");
 }
 
-static std::string aiUrl() {
-    auto provider = aiSetting("ai-provider");
-    if (provider == "gemini") return "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
-    if (provider == "groq") return "https://api.groq.com/openai/v1/chat/completions";
-    if (provider == "openrouter") return "https://openrouter.ai/api/v1/chat/completions";
-    if (provider == "anthropic") return "https://api.anthropic.com/v1/chat/completions";
-    return "https://api.openai.com/v1/chat/completions";
-}
-
-static std::string aiModel() {
-    auto model = aiSetting("ai-model");
-    if (!model.empty()) return model;
-    auto provider = aiSetting("ai-provider");
-    if (provider == "gemini") return "gemini-2.5-flash";
-    if (provider == "groq") return "openai/gpt-oss-20b";
-    if (provider == "openrouter") return "openai/gpt-oss-20b";
-    if (provider == "anthropic") return "claude-haiku-5-5";
-    return "gpt-4o-mini";
-}
-
-static std::string aiInstructions() {
-    auto& c = currentCoach();
-    auto& voice = voiceOf(c);
-    return fmt::format(
-        "You are an AI Geometry Dash coach in a fan-made mod, styled after the coach {}. "
-        "You are not the real person, and you say so if asked. Never invent facts about their life or opinions. "
-        "Style examples: {} {} {} "
-        "Reply in under 50 words, plain text, friendly and suitable for children. "
-        "Always give one specific practice step. If you need the part, mode or percent, ask for it. "
-        "If the player seems upset or unsafe, be kind and tell them to talk to someone they trust. "
-        "Player's data: {}",
-        c.name, voice.greet, voice.drill, voice.cheer, dataReply("what should i practice")
-    );
+static web::WebRequest aiRequest(std::string const& message, std::string const& stats, char const* mode) {
+    auto req = web::WebRequest();
+    req.timeout(asp::Duration::fromSecs(25));
+    req.bodyJSON(matjson::makeObject({
+        {"coach", std::string(currentCoach().id)},
+        {"message", message},
+        {"stats", stats},
+        {"mode", std::string(mode)},
+    }));
+    return req;
 }
 
 // ===== Click autopsy and ghost =====
@@ -1974,28 +1953,17 @@ class CoachDebrief : public Popup {
             return true;
         }
         auto backup = planText(key) + "\n\n" + autopsyText();
-        auto apiKey = aiSetting("ai-key");
-        if (apiKey.empty()) {
-            this->setText(backup + "\n\nAdd an AI key in the mod settings for an AI debrief.");
+        if (!aiOn()) {
+            this->setText(backup + "\n\nTurn on AI chat in the mod settings for an AI debrief.");
             return true;
         }
         auto data = dataReply("what should i practice") + "\n" + backup;
-        auto system = matjson::makeObject({{"role", "system"}, {"content", aiInstructions() +
-            " For this debrief you may use up to 100 words: say what went well, the main problem, and a short practice session. Use only the data given."}});
-        auto user = matjson::makeObject({{"role", "user"}, {"content", "Debrief my level.\n" + data}});
-        auto messages = matjson::Value::array();
-        messages.push(system);
-        messages.push(user);
-
-        auto req = web::WebRequest();
-        req.header("Authorization", "Bearer " + apiKey);
-        req.timeout(asp::Duration::fromSecs(30));
-        req.bodyJSON(matjson::makeObject({{"model", aiModel()}, {"messages", messages}}));
+        auto req = aiRequest("Debrief my level.", data, "debrief");
 
         this->setText("Writing your debrief...");
-        m_ai.spawn(req.post(aiUrl()), [this, backup](web::WebResponse res) {
+        m_ai.spawn(req.post(AI_SERVER), [this, backup](web::WebResponse res) {
             auto json = res.json().unwrapOr(matjson::Value());
-            auto reply = json["choices"][0]["message"]["content"].asString().unwrapOr("");
+            auto reply = json["reply"].asString().unwrapOr("");
             if (!res.ok() || reply.empty()) {
                 this->setText(backup + fmt::format("\n\n(AI unavailable, error {})", res.code()));
                 return;
@@ -2218,28 +2186,18 @@ class CoachChat : public Popup {
         std::string you = "You: " + message + "\n\n";
         std::string name = currentCoach().name;
         std::string backup = coachReply(message) + chatTag();
-        auto key = aiSetting("ai-key");
-        if (key.empty()) {
+        if (!aiOn()) {
             this->say(you + name + ": " + backup);
             return;
         }
 
-        auto system = matjson::makeObject({{"role", "system"}, {"content", aiInstructions()}});
-        auto user = matjson::makeObject({{"role", "user"}, {"content", message}});
-        auto messages = matjson::Value::array();
-        messages.push(system);
-        messages.push(user);
-
-        auto req = web::WebRequest();
-        req.header("Authorization", "Bearer " + key);
-        req.timeout(asp::Duration::fromSecs(20));
-        req.bodyJSON(matjson::makeObject({{"model", aiModel()}, {"messages", messages}}));
+        auto req = aiRequest(message, dataReply("what should i practice"), "chat");
 
         this->say(you + name + " is typing...");
         // m_ai belongs to this popup, so closing the chat cancels the request
-        m_ai.spawn(req.post(aiUrl()), [this, you, name, backup](web::WebResponse res) {
+        m_ai.spawn(req.post(AI_SERVER), [this, you, name, backup](web::WebResponse res) {
             auto json = res.json().unwrapOr(matjson::Value());
-            auto reply = json["choices"][0]["message"]["content"].asString().unwrapOr("");
+            auto reply = json["reply"].asString().unwrapOr("");
             if (!res.ok() || reply.empty()) {
                 this->say(you + name + ": " + backup + fmt::format("\n\n(AI unavailable, error {})", res.code()));
                 return;
