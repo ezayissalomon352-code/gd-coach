@@ -6,6 +6,7 @@
 #include <Geode/ui/TextInput.hpp>
 #include <Geode/ui/MDTextArea.hpp>
 #include <Geode/ui/Notification.hpp>
+#include <Geode/utils/web.hpp>
 #include <random>
 #include <map>
 
@@ -30,14 +31,14 @@ static int setting(char const* key) {
 
 struct Coach { char const* id; char const* name; char const* bio; std::vector<char const*> lines; };
 static const Coach COACHES[] = {
-    {"Zoink", "Zoink", "Hi, im Zoink. Pick me to improve your skill.", {"GD Is always fun when your good at the game.", "I Hate Geometry Dash", "Just click on the beat, it's honestly free once you learn the pattern."}},
-    {"Doggie", "Doggie", "Hi, im Doggie. Pick me to improve your CPS and Skill.", {"grief", "i verified grief did you know?", "Yeah, that death hurt, take a breath. Now get back in there. You're closer than you think."}},
-    {"Conix", "Conix", "Hi, im conix.", {"poop", "slaughterhouse sucks", "3 precent run on grief btw", "Bro, what was that click?! Whatever, it worked. LOCK IN, WE ARE SO BACK!"}},
-    {"Denni", "Denni", "Hi, im Denni. Pick me to learn the best pre practicing skills of all time.", {"I didnt prepractice what im saying.", "Feel the sync of the song. The visual cues are telling you when to click."}},
-    {"Trick", "Trick", "Hey I'm Trick, Former Top 1 Player.", {"I was out with the birds tbh", "Don't play from zero yet. Get three consistent runs from the drop first."}},
-    {"Wpopoff", "Wpopoff", "Hey, I'm Wpopoff. 2nd Best Player Currently.", {"Im a menace to society, tung", "Stop hesitating! Trust your instincts and just send it!"}},
-    {"Diamond", "Diamond", "Hey, I'm Diamond. I verified Sakupen Circles.", {"ooga booga, mmm steak", "Stop looking at the percentage bar. Focus on the icon and breathe."}},
-    {"Cursed", "Cursed", "Hey, I'm Cursed. Verifier of the Nerfed Top 1 ILL Subsuming Vortex.", {"Lengers, ting ting ting,", "Fix the timing, don't just brute-force it."}},
+    {"Zoink", "Zoink", "Hi, im Zoink. Pick me to improve your skill.", {"Find one click pattern that works, then use the same one every time.", "Cut extra clicks. The simplest path through a part is the easiest to repeat.", "Pass a hard part five times in a row before you link it."}},
+    {"Doggie", "Doggie", "Hi, im Doggie. Pick me to improve your CPS and Skill.", {"After a rough death, take one breath and name what went wrong. Then go again.", "Grind in short blocks. Ten focused runs, then a quick break.", "Count progress, not fails. A part you pass more often is a win."}},
+    {"Conix", "Conix", "Hi, im conix.", {"Tilted? Shake out your hands, then LOCK IN for five more!", "Turn your choke spot into a mini game. Pass it three times and celebrate!", "Stuck? Change one thing only, click timing or where you look, and test it!"}},
+    {"Denni", "Denni", "Hi, im Denni. Pick me to learn the best pre practicing skills of all time.", {"Pick a visual or a beat just before the hard click and use it as your cue.", "Watch the part slowly in practice mode before you try it at full speed.", "Look a little ahead of your icon so the next move never surprises you."}},
+    {"Trick", "Trick", "Hey I'm Trick, Former Top 1 Player.", {"Practice from 50% to the end, so the finish feels familiar.", "Set one goal for this session before you press play.", "If your runs keep getting worse, stop for ten minutes."}},
+    {"Wpopoff", "Wpopoff", "Hey, I'm Wpopoff. 2nd Best Player Currently.", {"Decide on your click before the part arrives, then commit to it.", "Hesitating on a fast part? Drill its entry until you go in without thinking.", "Start your session with an easy level to warm up your speed."}},
+    {"Diamond", "Diamond", "Hey, I'm Diamond. I verified Sakupen Circles.", {"Nervous? Slow breath out. Eyes on icon, not percent.", "Hands tight? Relax fingers. Then click.", "Think only about next part. Not the finish."}},
+    {"Cursed", "Cursed", "Hey, I'm Cursed. Verifier of the Nerfed Top 1 ILL Subsuming Vortex.", {"Note whether you die clicking early or late, and adjust only that.", "Use hitboxes in practice mode to see exactly what you're hitting.", "Fix the entry first. A bad angle going in ruins the whole part."}},
 };
 
 // The coach's picture, or nullptr if the file isn't in the mod
@@ -67,14 +68,14 @@ static Coach const& currentCoach() {
 // How each coach talks, in the same order as COACHES
 struct Voice { char const* greet; char const* drill; char const* cheer; char const* best; char const* chat; };
 static const Voice VOICES[] = {
-    {"Zoink. What needs optimizing?", "Keep it simple.", "Find one click pattern that works and repeat it until it's automatic.", "New best. Just a matter of time.", "Consistency does the rest."},
-    {"Hey, it's Doggie. Rough one? Tell me.", "Time to grind.", "Deaths hurt. Take a breath, then get back in there.", "NEW BEST! All that grind is paying off!", "Don't you quit on me."},
-    {"BRO. What happened?! Talk to me.", "Okay okay, LOCK IN.", "Don't overthink it, we're SO back.", "NEW BEST?! WE ARE SO BACK!", "HUGE. Go go go!"},
-    {"Denni here. Let's find your flow.", "Listen to the song.", "Watch the visual cues and click with the rhythm, not from memory alone.", "New best. That flowed beautifully.", "Feel the sync."},
-    {"Trick here. Let's plan this properly.", "Don't play from zero yet.", "Build runs to the end, and stop before tilt sets in.", "New best. The plan is working.", "One step at a time."},
-    {"wPopoff! Ready to send it?", "No hesitating.", "Trust your instincts and commit to every click.", "NEW BEST! SEND IT!", "Full send!"},
-    {"Diamond. Speak.", "Focus.", "Ignore the percent. Watch the icon. Breathe.", "New best. Stay focused.", "Breathe."},
-    {"Cursed. Name the exact problem.", "Be precise.", "Check your release timing. Fix it, don't brute-force it.", "New best. Still room to tighten it.", "Precision first."},
+    {"Zoink here. Which part, and what game mode?", "Keep it simple.", "Use one click pattern until it's automatic.", "New best. Now make it consistent.", "Repeat what works."},
+    {"Hey, it's Doggie! Where's it beating you?", "Let's grind it smart.", "Breathe after each death and fix one thing at a time.", "NEW BEST! Your practice is paying off!", "Take breaks, then get back in."},
+    {"BRO, I got you! What part's cooking you?", "Okay, LOCK IN.", "Change one thing at a time so you know what worked.", "NEW BEST?! WE ARE SO BACK!", "One part at a time, let's go!"},
+    {"Denni here. Which part feels out of sync?", "Find your cue.", "Pick a visual or beat for each hard click.", "New best. Note what felt right.", "Look ahead and feel the rhythm."},
+    {"Trick here. Tell me your percent and the mode.", "Let's build it up.", "Pass it from a start pos, then link it from earlier.", "New best. Now set the next goal.", "Small goals, steady progress."},
+    {"wPopoff! What's making you hesitate?", "Commit to it.", "Know your next click early, then go for it.", "NEW BEST! Keep that energy!", "Trust your practice."},
+    {"Diamond here. Tell problem.", "Focus.", "Watch icon. Breathe slow. One part at a time.", "New best. Good. Stay calm.", "Breathe, then try."},
+    {"Cursed here. Where exactly, and early or late?", "Be precise.", "Find the one click that fails and adjust its timing.", "New best. Now tighten the next weak spot.", "Test one change at a time."},
 };
 
 static Voice const& voiceOf(Coach const& c) {
@@ -678,6 +679,12 @@ class $modify(CoachPlayLayer, PlayLayer) {
     }
 };
 
+static ButtonSprite* cleanButton(char const* text, float maxWidth = 90.f) {
+    auto sprite = ButtonSprite::create(text);
+    sprite->setScale(std::min(.65f, maxWidth / sprite->getContentWidth()));
+    return sprite;
+}
+
 // Button art for the selected coach, or a text button if they don't have any yet
 static CCNode* buttonArt(char const* kind, char const* label) {
     auto box = CCNode::create();
@@ -794,7 +801,7 @@ class CoachWalkthrough : public Popup {
         menu->setPosition({0.f, 0.f});
         m_mainLayer->addChild(menu);
         auto next = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Next"), this, menu_selector(CoachWalkthrough::onNext)
+            cleanButton("Next", 90.f), this, menu_selector(CoachWalkthrough::onNext)
         );
         next->setPosition({size.width / 2, 30.f});
         menu->addChild(next);
@@ -843,12 +850,12 @@ class CoachStats : public Popup {
         menu->setPosition({0.f, 0.f});
         m_mainLayer->addChild(menu);
         auto next = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Next"), this, menu_selector(CoachStats::onNext)
+            cleanButton("Next", 90.f), this, menu_selector(CoachStats::onNext)
         );
         next->setPosition({210.f, 25.f});
         menu->addChild(next);
         auto reset = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Reset"), this, menu_selector(CoachStats::onReset)
+            cleanButton("Reset", 90.f), this, menu_selector(CoachStats::onReset)
         );
         reset->setPosition({360.f, 25.f});
         menu->addChild(reset);
@@ -1020,15 +1027,14 @@ class CoachReview : public Popup {
         menu->setPosition({0.f, 0.f});
         m_mainLayer->addChild(menu);
         auto zero = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("From 0%"), this, menu_selector(CoachReview::onWalk)
+            cleanButton("From 0%", 90.f), this, menu_selector(CoachReview::onWalk)
         );
         auto startPos = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Start Pos"), this, menu_selector(CoachReview::onStartPos)
+            cleanButton("Start Pos", 90.f), this, menu_selector(CoachReview::onStartPos)
         );
         auto stat = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Stats"), this, menu_selector(CoachReview::onStats)
+            cleanButton("Stats", 90.f), this, menu_selector(CoachReview::onStats)
         );
-        for (auto button : {zero, startPos, stat}) button->getNormalImage()->setScale(.7f);
         zero->setPosition({110.f, 28.f});
         startPos->setPosition({225.f, 28.f});
         stat->setPosition({330.f, 28.f});
@@ -1205,7 +1211,7 @@ class CoachGraph : public Popup {
         menu->setPosition({0.f, 0.f});
         m_mainLayer->addChild(menu);
         auto swap = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Switch"), this, menu_selector(CoachGraph::onSwitch)
+            cleanButton("Switch", 90.f), this, menu_selector(CoachGraph::onSwitch)
         );
         swap->setPosition({210.f, 25.f});
         menu->addChild(swap);
@@ -1285,24 +1291,6 @@ public:
     }
 };
 
-static void openExtras() {
-    auto key = lastKey();
-    if (key.empty()) {
-        FLAlertLayer::create("Coach", "Play a level first.", "OK")->show();
-        return;
-    }
-    auto cert = Mod::get()->getSavedValue<std::string>("last-cert");
-    if (cert.empty()) cert = "Beat a level from 0% to earn a certificate.";
-    static char const* MOODS[] = {
-        "<cr>Coach is worried.</c> Your recent runs dropped. Take a short break.",
-        "<cy>Coach is calm.</c> Keep stacking good runs.",
-        "<cg>Coach is hyped!</c> Your recent runs are climbing.",
-    };
-    std::vector<std::string> pages = {planText(key), MOODS[mood(key) + 1], cert, achievementText()};
-    CoachWalkthrough::create(pages, "Coach HQ")->show();
-    CoachGraph::create()->show();
-}
-
 class $modify(ExtraPlayLayer, PlayLayer) {
     struct Fields {
         std::vector<float> clicks;
@@ -1372,28 +1360,14 @@ class $modify(ExtraPlayLayer, PlayLayer) {
         coachNotify(diff < 0 ? "Last click looked early." : "Last click looked late.");
     }
 
-    void clutch() {
-        auto face = portrait(currentCoach());
-        if (!face) return;
-        auto win = CCDirector::get()->getWinSize();
-        face->setScale(80.f / std::max(face->getContentWidth(), face->getContentHeight()));
-        face->setPosition({win.width - 50.f, win.height - 60.f});
-        this->addChild(face, 1000);
-        face->runAction(CCSequence::create(
-            CCDelayTime::create(1.5f), CCFadeOut::create(.5f), CCRemoveSelf::create(), nullptr
-        ));
-    }
-
     void destroyPlayer(PlayerObject* player, GameObject* object) {
         bool wasDead = player->m_isDead;
-        int oldBest = m_level->m_normalPercent.value();
         PlayLayer::destroyPlayer(player, object);
         if (!wasDead && player->m_isDead) saveClicks(this->getCurrentPercentInt());
         if (wasDead || !player->m_isDead || m_isPracticeMode || m_isTestMode || m_level->isPlatformer()) return;
         int percent = std::min(this->getCurrentPercentInt(), 99);
         countRun();
         checkClicks(percent);
-        if (percent > oldBest && oldBest > 0) clutch();
     }
 
     void levelComplete() {
@@ -1412,7 +1386,7 @@ class $modify(ExtraPlayLayer, PlayLayer) {
                 std::string(m_level->m_levelName), m_level->m_attempts.value(), choke, days
             );
             Mod::get()->setSavedValue<std::string>("last-cert", cert);
-            coachNotify("Certificate earned! See More in the chat.", 5.f);
+            coachNotify("Certificate earned! See Menu in the chat.", 5.f);
         }
         PlayLayer::levelComplete();
     }
@@ -1472,6 +1446,230 @@ class $modify(MapPlayLayer, PlayLayer) {
     void onQuit() {
         this->saveMap();
         PlayLayer::onQuit();
+    }
+};
+
+// ===== Training: live section practice and sightread practice =====
+static int trainMode = 0;      // 0 off, 1 live practice, 2 sightread
+static int trainTarget = 50;   // percent being drilled
+static int trainPasses = 0;
+static int sightTries = 0;
+static int sightBest = 0;
+
+static int deadliest(std::string const& key) {
+    int deaths[100] = {};
+    for (auto& s : Mod::get()->getSavedValue<Sessions>(key)) {
+        for (int p : s) if (p >= 0 && p < 100) deaths[p]++;
+    }
+    int top = static_cast<int>(std::max_element(deaths, deaths + 100) - deaths);
+    return deaths[top] > 0 ? top : 50;
+}
+
+class $modify(TrainPlayLayer, PlayLayer) {
+    struct Fields {
+        CCLabelBMFont* label = nullptr;
+        int startAt = 0;
+        bool passed = false;
+    };
+
+    void say(std::string const& text) {
+        auto f = m_fields.self();
+        if (!f->label) {
+            auto win = CCDirector::get()->getWinSize();
+            f->label = CCLabelBMFont::create("", "bigFont.fnt");
+            f->label->setPosition({win.width / 2, win.height - 40.f});
+            f->label->setOpacity(190);
+            this->addChild(f->label, 1000);
+        }
+        f->label->setString(text.c_str());
+        f->label->limitLabelWidth(300.f, .45f, .2f);
+    }
+
+    void resetLevel() {
+        PlayLayer::resetLevel();
+        m_fields->startAt = this->getCurrentPercentInt();
+        m_fields->passed = false;
+    }
+
+    void postUpdate(float dt) {
+        PlayLayer::postUpdate(dt);
+        auto f = m_fields.self();
+        if (trainMode == 0 || !m_player1 || !m_level || m_level->isPlatformer()) {
+            if (f->label) f->label->setString("");
+            return;
+        }
+        if (m_player1->m_isDead) return;
+        int pct = this->getCurrentPercentInt();
+
+        if (trainMode == 2) {
+            this->say(fmt::format("Sightread try {}/3 - eyes ahead", std::min(sightTries + 1, 3)));
+            return;
+        }
+
+        if (!f->passed && f->startAt < trainTarget && pct >= std::min(99, trainTarget + 4)) {
+            f->passed = true;
+            trainPasses++;
+            if (trainPasses == 5) coachNotify(fmt::format("{}% drilled! Now link it from earlier.", trainTarget), 4.f);
+        }
+
+        auto map = loadMapCache();
+        if (pct < trainTarget && pct >= trainTarget - 6) {
+            auto mode = modeName(map[std::clamp(trainTarget, 0, 99)]);
+            this->say(fmt::format("GET READY: {} at {}%", mode.empty() ? "hard part" : mode, trainTarget));
+            return;
+        }
+        // warn about the next mode change
+        for (int i = pct + 1; i <= std::min(99, pct + 4); i++) {
+            if (!map[i].empty() && !map[i - 1].empty() && modeName(map[i]) != modeName(map[i - 1])) {
+                this->say(fmt::format("Next: {} at {}%", modeName(map[i]), i));
+                return;
+            }
+        }
+        this->say(fmt::format("Drilling {}%  -  passes {}/5", trainTarget, trainPasses));
+    }
+
+    // reading saved data every frame is slow, so keep a copy
+    std::vector<std::string> const& loadMapCache() {
+        static std::vector<std::string> map;
+        static std::string key;
+        static int age = 0;
+        auto now = levelKey(m_level);
+        if (now != key || ++age > 240) {
+            key = now;
+            map = loadMap(now);
+            age = 0;
+        }
+        return map;
+    }
+
+    void destroyPlayer(PlayerObject* player, GameObject* object) {
+        bool wasDead = player->m_isDead;
+        PlayLayer::destroyPlayer(player, object);
+        if (wasDead || !player->m_isDead || trainMode == 0) return;
+        int pct = std::min(this->getCurrentPercentInt(), 99);
+        if (trainMode == 1) {
+            if (std::abs(pct - trainTarget) <= 4) {
+                auto mode = modeName(loadMapCache()[pct]);
+                coachNotify(fmt::format("Died at {}%. {}", pct, mode.empty() ? std::string("Watch your timing.") : howTo(mode)), 3.f);
+            }
+            return;
+        }
+        this->sightResult(pct);
+    }
+
+    void levelComplete() {
+        if (trainMode == 2) this->sightResult(100);
+        PlayLayer::levelComplete();
+    }
+
+    void sightResult(int pct) {
+        // only full runs count for sightreading
+        if (m_fields->startAt > 0) return;
+        sightBest = std::max(sightBest, pct);
+        if (++sightTries < 3 && pct < 100) return;
+        auto scores = Mod::get()->getSavedValue<std::vector<int>>("sight");
+        int sum = 0;
+        for (int s : scores) sum += s;
+        auto text = fmt::format("Sightread score: {}%.", sightBest);
+        if (!scores.empty()) text += fmt::format(" Your average is {}%.", sum / static_cast<int>(scores.size()));
+        scores.push_back(sightBest);
+        if (scores.size() > 20) scores.erase(scores.begin());
+        Mod::get()->setSavedValue("sight", scores);
+        coachNotify(text, 5.f);
+        trainMode = 0;
+    }
+
+    void onQuit() {
+        trainMode = 0;
+        PlayLayer::onQuit();
+    }
+};
+
+class CoachTrain : public Popup {
+    CCLabelBMFont* m_info = nullptr;
+
+    bool init() {
+        if (!Popup::init(360.f, 230.f)) return false;
+        this->setTitle("Training");
+        auto menu = CCMenu::create();
+        menu->setPosition({0.f, 0.f});
+        m_mainLayer->addChild(menu);
+        auto add = [&](char const* text, float x, float y, SEL_MenuHandler handler, int tag) {
+            auto button = CCMenuItemSpriteExtra::create(cleanButton(text, 130.f), this, handler);
+            button->setPosition({x, y});
+            button->setTag(tag);
+            menu->addChild(button);
+        };
+        add("-5", 60.f, 135.f, menu_selector(CoachTrain::onStep), -5);
+        add("-1", 110.f, 135.f, menu_selector(CoachTrain::onStep), -1);
+        add("+1", 250.f, 135.f, menu_selector(CoachTrain::onStep), 1);
+        add("+5", 300.f, 135.f, menu_selector(CoachTrain::onStep), 5);
+        add("Live practice", 100.f, 80.f, menu_selector(CoachTrain::onMode), 1);
+        add("Sightread", 260.f, 80.f, menu_selector(CoachTrain::onMode), 2);
+        add("Stop", 180.f, 35.f, menu_selector(CoachTrain::onMode), 0);
+
+        m_info = CCLabelBMFont::create("", "bigFont.fnt");
+        m_info->setPosition({180.f, 170.f});
+        m_mainLayer->addChild(m_info);
+        this->refresh();
+        return true;
+    }
+
+    void refresh() {
+        static char const* NAMES[] = {"Off", "Live practice", "Sightread"};
+        m_info->setString(fmt::format("Target {}%  -  {}", trainTarget, NAMES[trainMode]).c_str());
+        m_info->limitLabelWidth(320.f, .5f, .2f);
+    }
+
+    void onStep(CCObject* sender) {
+        trainTarget = std::clamp(trainTarget + sender->getTag(), 1, 99);
+        trainPasses = 0;
+        this->refresh();
+    }
+
+    void onMode(CCObject* sender) {
+        trainMode = sender->getTag();
+        trainPasses = 0;
+        sightTries = 0;
+        sightBest = 0;
+        this->refresh();
+        if (trainMode == 2) {
+            FLAlertLayer::create("Sightread", "Use a level you've never played. Restart from 0%: you get 3 tries with no hints.", "OK")->show();
+        }
+    }
+
+public:
+    static CoachTrain* create() {
+        auto ret = new CoachTrain();
+        if (ret->init()) {
+            ret->autorelease();
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
+};
+
+class $modify(TrainPauseLayer, PauseLayer) {
+    void customSetup() {
+        PauseLayer::customSetup();
+        auto button = CCMenuItemSpriteExtra::create(
+            cleanButton("Train", setting("button-size")), this, menu_selector(TrainPauseLayer::onTrain)
+        );
+        float size = setting("button-size");
+        auto menu = CCMenu::create();
+        menu->setID("train-menu"_spr);
+        menu->setPosition({CCDirector::get()->getWinSize().width - size / 2.f - 12.f, size * 1.5f + 22.f});
+        menu->addChild(button);
+        this->addChild(menu, 10);
+    }
+
+    void onTrain(CCObject*) {
+        auto play = PlayLayer::get();
+        if (!play) return;
+        // start on your deadliest percent for this level
+        if (trainMode == 0) trainTarget = deadliest(levelKey(play->m_level));
+        CoachTrain::create()->show();
     }
 };
 
@@ -1573,7 +1771,369 @@ static std::string chatTag() {
     return std::string(" ") + voiceOf(currentCoach()).chat;
 }
 
+// AI chat. The key is typed into the mod's settings, never written in this file.
+static std::string aiSetting(char const* id) {
+    return Mod::get()->getSettingValue<std::string>(id);
+}
+
+static std::string aiUrl() {
+    auto provider = aiSetting("ai-provider");
+    if (provider == "gemini") return "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+    if (provider == "groq") return "https://api.groq.com/openai/v1/chat/completions";
+    if (provider == "openrouter") return "https://openrouter.ai/api/v1/chat/completions";
+    if (provider == "anthropic") return "https://api.anthropic.com/v1/chat/completions";
+    return "https://api.openai.com/v1/chat/completions";
+}
+
+static std::string aiModel() {
+    auto model = aiSetting("ai-model");
+    if (!model.empty()) return model;
+    auto provider = aiSetting("ai-provider");
+    if (provider == "gemini") return "gemini-2.5-flash";
+    if (provider == "groq") return "openai/gpt-oss-20b";
+    if (provider == "openrouter") return "openai/gpt-oss-20b";
+    if (provider == "anthropic") return "claude-haiku-5-5";
+    return "gpt-4o-mini";
+}
+
+static std::string aiInstructions() {
+    auto& c = currentCoach();
+    auto& voice = voiceOf(c);
+    return fmt::format(
+        "You are an AI Geometry Dash coach in a fan-made mod, styled after the coach {}. "
+        "You are not the real person, and you say so if asked. Never invent facts about their life or opinions. "
+        "Style examples: {} {} {} "
+        "Reply in under 50 words, plain text, friendly and suitable for children. "
+        "Always give one specific practice step. If you need the part, mode or percent, ask for it. "
+        "If the player seems upset or unsafe, be kind and tell them to talk to someone they trust. "
+        "Player's data: {}",
+        c.name, voice.greet, voice.drill, voice.cheer, dataReply("what should i practice")
+    );
+}
+
+// ===== Click autopsy and ghost =====
+// Kept only while you're in the level. Runs are compared by start point.
+struct LabFrame { float t, x, y, rot; };
+struct LabPress { float t; bool down; };
+struct LabRun { std::vector<LabFrame> frames; std::vector<LabPress> presses; float end = 0.f; };
+
+// the first click in the last second that differs from your furthest run
+static std::string autopsy(LabRun const& now, LabRun const& best) {
+    float from = now.end - 1.f;
+    float when = now.end + 1.f;
+    std::string found;
+    auto closest = [](std::vector<LabPress> const& list, LabPress const& p) {
+        LabPress const* match = nullptr;
+        for (auto& q : list) {
+            if (q.down != p.down || std::abs(q.t - p.t) > .2f) continue;
+            if (!match || std::abs(q.t - p.t) < std::abs(match->t - p.t)) match = &q;
+        }
+        return match;
+    };
+    for (auto& p : now.presses) {
+        if (p.t < from || p.t >= when) continue;
+        auto match = closest(best.presses, p);
+        char const* verb = p.down ? "pressed" : "released";
+        if (!match) {
+            found = fmt::format("You {} when your best run didn't.", verb);
+        } else {
+            int ms = static_cast<int>(std::round((p.t - match->t) * 1000.f));
+            if (std::abs(ms) < 35) continue;
+            found = fmt::format("You {} {} ms {} than in your best run.", verb, std::abs(ms), ms > 0 ? "later" : "earlier");
+        }
+        when = p.t;
+    }
+    // clicks your best run made that you skipped
+    for (auto& p : best.presses) {
+        if (p.t < from || p.t > now.end - .2f || p.t >= when) continue;
+        if (closest(now.presses, p)) continue;
+        found = fmt::format("You missed a {} that your best run made.", p.down ? "press" : "release");
+        when = p.t;
+    }
+    if (found.empty()) return "Your last clicks matched your best run closely. Check your position going into this part.";
+    return fmt::format("{} That was {:.2f} s before you died.", found, std::max(0.f, now.end - when));
+}
+
+class $modify(LabPlayLayer, PlayLayer) {
+    struct Fields {
+        LabRun now;
+        std::map<int, LabRun> best;
+        int start = 0;
+        size_t ghostAt = 0;
+        CCSprite* ghost = nullptr;
+    };
+
+    bool labActive() {
+        return m_level && m_player1 && !m_isPracticeMode && !m_level->isPlatformer();
+    }
+
+    void resetLevel() {
+        PlayLayer::resetLevel();
+        auto f = m_fields.self();
+        f->now = LabRun();
+        f->start = this->getCurrentPercentInt();
+        f->ghostAt = 0;
+        if (f->ghost) f->ghost->setVisible(false);
+    }
+
+    void postUpdate(float dt) {
+        PlayLayer::postUpdate(dt);
+        if (!this->labActive() || m_player1->m_isDead) return;
+        auto f = m_fields.self();
+        float t = static_cast<float>(m_gameState.m_levelTime);
+        if (f->now.frames.empty() || t - f->now.frames.back().t >= 1.f / 60.f) {
+            f->now.frames.push_back({t, m_player1->getPositionX(), m_player1->getPositionY(), m_player1->getRotation()});
+        }
+        this->moveGhost(t);
+    }
+
+    void moveGhost(float t) {
+        auto f = m_fields.self();
+        auto it = f->best.find(f->start);
+        bool on = Mod::get()->getSettingValue<bool>("ghost") && it != f->best.end();
+        if (on) {
+            auto& frames = it->second.frames;
+            while (f->ghostAt < frames.size() && frames[f->ghostAt].t < t) f->ghostAt++;
+            on = f->ghostAt < frames.size();
+            if (on) {
+                if (!f->ghost) {
+                    f->ghost = CCSprite::createWithSpriteFrameName("player_01_001.png");
+                    if (!f->ghost) return;
+                    f->ghost->setOpacity(100);
+                    f->ghost->setColor({120, 255, 120});
+                    m_objectLayer->addChild(f->ghost, 1000);
+                }
+                auto& frame = frames[f->ghostAt];
+                f->ghost->setPosition({frame.x, frame.y});
+                f->ghost->setRotation(frame.rot);
+            }
+        }
+        if (f->ghost) f->ghost->setVisible(on);
+    }
+
+    // keep the furthest run from this start point
+    void keepIfBest() {
+        auto f = m_fields.self();
+        auto& best = f->best[f->start];
+        if (f->now.end > best.end) best = f->now;
+    }
+
+    void destroyPlayer(PlayerObject* player, GameObject* object) {
+        bool wasDead = player->m_isDead;
+        PlayLayer::destroyPlayer(player, object);
+        if (wasDead || !player->m_isDead || !this->labActive()) return;
+        auto f = m_fields.self();
+        f->now.end = static_cast<float>(m_gameState.m_levelTime);
+        auto it = f->best.find(f->start);
+        if (it != f->best.end() && it->second.end > f->now.end + .25f) {
+            Mod::get()->setSavedValue<std::string>("autopsy", fmt::format(
+                "<cy>{} - died at {}%</c>\n\n{}", std::string(m_level->m_levelName),
+                this->getCurrentPercentInt(), autopsy(f->now, it->second)
+            ));
+        }
+        this->keepIfBest();
+    }
+
+    void levelComplete() {
+        if (this->labActive()) {
+            m_fields->now.end = static_cast<float>(m_gameState.m_levelTime);
+            this->keepIfBest();
+        }
+        PlayLayer::levelComplete();
+    }
+};
+
+class $modify(LabGameLayer, GJBaseGameLayer) {
+    void handleButton(bool down, int button, bool isPlayer1) {
+        GJBaseGameLayer::handleButton(down, button, isPlayer1);
+        auto play = PlayLayer::get();
+        if (!play || static_cast<GJBaseGameLayer*>(play) != this || !isPlayer1 || button != 1) return;
+        static_cast<LabPlayLayer*>(play)->m_fields->now.presses.push_back(
+            {static_cast<float>(m_gameState.m_levelTime), down}
+        );
+    }
+};
+
+static std::string autopsyText() {
+    auto text = Mod::get()->getSavedValue<std::string>("autopsy");
+    if (!text.empty()) return text;
+    return "No autopsy yet. Get one good run, then die earlier than that on another try. Practice mode doesn't count.";
+}
+
+// ===== AI level debrief =====
+class CoachDebrief : public Popup {
+    async::TaskHolder<web::WebResponse> m_ai;
+    CCNode* m_text = nullptr;
+
+    bool init() {
+        if (!Popup::init(420.f, 260.f)) return false;
+        this->setTitle("Level debrief");
+        auto key = lastKey();
+        if (key.empty()) {
+            this->setText("Play a level first.");
+            return true;
+        }
+        auto backup = planText(key) + "\n\n" + autopsyText();
+        auto apiKey = aiSetting("ai-key");
+        if (apiKey.empty()) {
+            this->setText(backup + "\n\nAdd an AI key in the mod settings for an AI debrief.");
+            return true;
+        }
+        auto data = dataReply("what should i practice") + "\n" + backup;
+        auto system = matjson::makeObject({{"role", "system"}, {"content", aiInstructions() +
+            " For this debrief you may use up to 100 words: say what went well, the main problem, and a short practice session. Use only the data given."}});
+        auto user = matjson::makeObject({{"role", "user"}, {"content", "Debrief my level.\n" + data}});
+        auto messages = matjson::Value::array();
+        messages.push(system);
+        messages.push(user);
+
+        auto req = web::WebRequest();
+        req.header("Authorization", "Bearer " + apiKey);
+        req.timeout(std::chrono::seconds(30));
+        req.bodyJSON(matjson::makeObject({{"model", aiModel()}, {"messages", messages}}));
+
+        this->setText("Writing your debrief...");
+        m_ai.spawn(req.post(aiUrl()), [this, backup](web::WebResponse res) {
+            auto json = res.json().unwrapOr(matjson::Value());
+            auto reply = json["choices"][0]["message"]["content"].asString().unwrapOr("");
+            if (!res.ok() || reply.empty()) {
+                this->setText(backup + fmt::format("\n\n(AI unavailable, error {})", res.code()));
+                return;
+            }
+            this->setText("(AI) " + reply);
+        });
+        return true;
+    }
+
+    void setText(std::string const& text) {
+        if (m_text) m_text->removeFromParent();
+        m_text = MDTextArea::create(text, {380.f, 190.f});
+        m_text->setAnchorPoint({.5f, .5f});
+        m_text->setPosition({210.f, 115.f});
+        m_mainLayer->addChild(m_text);
+    }
+
+public:
+    static CoachDebrief* create() {
+        auto ret = new CoachDebrief();
+        if (ret->init()) {
+            ret->autorelease();
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
+};
+
+// ===== Coach menu: similar features grouped together =====
+class CoachHub : public Popup {
+    bool init() {
+        if (!Popup::init(420.f, 260.f)) return false;
+        this->setTitle("Coach menu");
+        auto menu = CCMenu::create();
+        menu->setPosition({0.f, 0.f});
+        m_mainLayer->addChild(menu);
+
+        static char const* HEADS[] = {"Analyze", "Train", "Progress"};
+        static char const* NAMES[3][4] = {
+            {"Stats", "Click autopsy", "Graphs", "AI debrief"},
+            {"Training", "Practice plan", "Daily", nullptr},
+            {"Levels", "Achievements", "Certificate", "Mood"},
+        };
+        for (int col = 0; col < 3; col++) {
+            float x = 75.f + col * 135.f;
+            auto head = CCLabelBMFont::create(HEADS[col], "goldFont.fnt");
+            head->setScale(.6f);
+            head->setPosition({x, 200.f});
+            m_mainLayer->addChild(head);
+            for (int row = 0; row < 4; row++) {
+                if (!NAMES[col][row]) continue;
+                auto button = CCMenuItemSpriteExtra::create(
+                    cleanButton(NAMES[col][row], 120.f), this, menu_selector(CoachHub::onItem)
+                );
+                button->setTag(col * 10 + row);
+                button->setPosition({x, 165.f - row * 36.f});
+                menu->addChild(button);
+            }
+        }
+        return true;
+    }
+
+    void page(std::string const& text, char const* title) {
+        CoachWalkthrough::create({text}, title)->show();
+    }
+
+    void onItem(CCObject* sender) {
+        auto key = lastKey();
+        std::string none = "Play a level first.";
+        switch (sender->getTag()) {
+            case 0: {
+                auto play = PlayLayer::get();
+                if (play) CoachStats::create(play->m_level)->show();
+                else this->page("Open this from the pause menu inside a level.", "Stats");
+                break;
+            }
+            case 1: this->page(autopsyText(), "Click autopsy"); break;
+            case 2:
+                if (key.empty()) this->page(none, "Graphs");
+                else CoachGraph::create()->show();
+                break;
+            case 3: CoachDebrief::create()->show(); break;
+            case 10: CoachTrain::create()->show(); break;
+            case 11: this->page(key.empty() ? none : planText(key), "Practice plan"); break;
+            case 12: this->page(dailyText(), "Daily challenge"); break;
+            case 20: CoachWalkthrough::create(levelPages(), "Your levels")->show(); break;
+            case 21: this->page(achievementText(), "Achievements"); break;
+            case 22: {
+                auto cert = Mod::get()->getSavedValue<std::string>("last-cert");
+                this->page(cert.empty() ? std::string("Beat a level from 0% to earn a certificate.") : cert, "Certificate");
+                break;
+            }
+            case 23: {
+                static char const* MOODS[] = {
+                    "<cr>Coach is worried.</c> Your recent runs dropped. Take a short break.",
+                    "<cy>Coach is calm.</c> Keep stacking good runs.",
+                    "<cg>Coach is hyped!</c> Your recent runs are climbing.",
+                };
+                this->page(key.empty() ? none : std::string(MOODS[mood(key) + 1]), "Mood");
+                break;
+            }
+        }
+    }
+
+public:
+    static CoachHub* create() {
+        auto ret = new CoachHub();
+        if (ret->init()) {
+            ret->autorelease();
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
+};
+
+class $modify(HubPauseLayer, PauseLayer) {
+    void customSetup() {
+        PauseLayer::customSetup();
+        float size = setting("button-size");
+        auto button = CCMenuItemSpriteExtra::create(
+            cleanButton("Menu", size), this, menu_selector(HubPauseLayer::onHub)
+        );
+        auto menu = CCMenu::create();
+        menu->setID("hub-menu"_spr);
+        menu->setPosition({CCDirector::get()->getWinSize().width - size * 1.5f - 18.f, size * 1.5f + 22.f});
+        menu->addChild(button);
+        this->addChild(menu, 10);
+    }
+
+    void onHub(CCObject*) {
+        CoachHub::create()->show();
+    }
+};
+
 class CoachChat : public Popup {
+    async::TaskHolder<web::WebResponse> m_ai;
     TextInput* m_input = nullptr;
     CCNode* m_text = nullptr;
 
@@ -1593,7 +2153,7 @@ class CoachChat : public Popup {
         menu->setPosition({0.f, 0.f});
         m_mainLayer->addChild(menu);
         auto send = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Send"), this, menu_selector(CoachChat::onSend)
+            cleanButton("Send", 60.f), this, menu_selector(CoachChat::onSend)
         );
         send->setPosition({size.width / 2 + 145.f, 35.f});
         menu->addChild(send);
@@ -1612,19 +2172,16 @@ class CoachChat : public Popup {
         this->say(greeting);
 
         auto daily = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Daily"), this, menu_selector(CoachChat::onDaily)
+            cleanButton("Daily", 52.f), this, menu_selector(CoachChat::onDaily)
         );
         auto levels = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Levels"), this, menu_selector(CoachChat::onLevels)
+            cleanButton("Levels", 58.f), this, menu_selector(CoachChat::onLevels)
         );
-        daily->getNormalImage()->setScale(.55f);
-        levels->getNormalImage()->setScale(.55f);
         daily->setPosition({325.f, 232.f});
         levels->setPosition({382.f, 232.f});
         auto more = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("More"), this, menu_selector(CoachChat::onMore)
+            cleanButton("Menu", 52.f), this, menu_selector(CoachChat::onMore)
         );
-        more->getNormalImage()->setScale(.55f);
         more->setPosition({75.f, 232.f});
         menu->addChild(more);
         menu->addChild(daily);
@@ -1641,10 +2198,11 @@ class CoachChat : public Popup {
     }
 
     void onMore(CCObject*) {
-        openExtras();
+        CoachHub::create()->show();
     }
 
     void onDaily(CCObject*) {
+        m_ai.cancel();
         this->say(dailyText());
     }
 
@@ -1655,8 +2213,39 @@ class CoachChat : public Popup {
     void onSend(CCObject*) {
         std::string message = m_input->getString();
         if (message.empty()) return;
-        this->say("You: " + message + "\n\n" + currentCoach().name + ": " + coachReply(message) + chatTag());
         m_input->setString("");
+
+        std::string you = "You: " + message + "\n\n";
+        std::string name = currentCoach().name;
+        std::string backup = coachReply(message) + chatTag();
+        auto key = aiSetting("ai-key");
+        if (key.empty()) {
+            this->say(you + name + ": " + backup);
+            return;
+        }
+
+        auto system = matjson::makeObject({{"role", "system"}, {"content", aiInstructions()}});
+        auto user = matjson::makeObject({{"role", "user"}, {"content", message}});
+        auto messages = matjson::Value::array();
+        messages.push(system);
+        messages.push(user);
+
+        auto req = web::WebRequest();
+        req.header("Authorization", "Bearer " + key);
+        req.timeout(std::chrono::seconds(20));
+        req.bodyJSON(matjson::makeObject({{"model", aiModel()}, {"messages", messages}}));
+
+        this->say(you + name + " is typing...");
+        // m_ai belongs to this popup, so closing the chat cancels the request
+        m_ai.spawn(req.post(aiUrl()), [this, you, name, backup](web::WebResponse res) {
+            auto json = res.json().unwrapOr(matjson::Value());
+            auto reply = json["choices"][0]["message"]["content"].asString().unwrapOr("");
+            if (!res.ok() || reply.empty()) {
+                this->say(you + name + ": " + backup + fmt::format("\n\n(AI unavailable, error {})", res.code()));
+                return;
+            }
+            this->say(you + name + " (AI): " + reply);
+        });
     }
 
 public:

@@ -1,22 +1,50 @@
 {
-  "geode": "5.11.2",
+  "geode": "6.0.0",
   "gd": {
-    "win": "2.2081",
-    "android": "2.2081",
-    "mac": "2.2081",
-    "ios": "2.2081"
+    "win": "2.2091",
+    "android": "2.2091",
+    "mac": "2.2091",
+    "ios": "2.2091"
   },
   "resources": {
     "files": [
       "resources/*.png"
     ]
   },
-  "version": "v1.3.0",
+  "version": "v1.4.0",
   "id": "ezayis22.gd-coach",
   "name": "GD Coach",
   "developer": "ezayis22",
+  "links": {
+    "community": "https://discord.gg/M9zM5VjGZp"
+  },
   "description": "A Geometry Dash coach that finds where you choke and walks you through it.",
   "settings": {
+    "ghost": {
+      "type": "bool",
+      "name": "Ghost of your best run",
+      "description": "Show a see-through icon replaying your furthest run from the same start.",
+      "default": false
+    },
+    "ai-key": {
+      "type": "string",
+      "name": "AI key",
+      "description": "Your own API key. Leave empty to use the built-in replies. Never share it.",
+      "default": ""
+    },
+    "ai-provider": {
+      "type": "string",
+      "name": "AI provider",
+      "description": "Which company your key is from.",
+      "default": "openai",
+      "one-of": ["openai", "gemini", "groq", "openrouter", "anthropic"]
+    },
+    "ai-model": {
+      "type": "string",
+      "name": "AI model",
+      "description": "Leave empty to use the default for your provider.",
+      "default": ""
+    },
     "button-size": {
       "type": "int",
       "name": "Button size",
