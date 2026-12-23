@@ -1,11 +1,13 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
+#include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/ui/TextInput.hpp>
 #include <Geode/ui/MDTextArea.hpp>
 #include <Geode/ui/Notification.hpp>
 #include <random>
+#include <map>
 
 using namespace geode::prelude;
 
@@ -315,11 +317,117 @@ static std::vector<std::string> levelPages() {
     return pages;
 }
 
+// start pos runs are kept apart from runs from 0%: each is {start, end}
+static std::vector<std::vector<int>> loadStartRuns(std::string const& key) {
+    return Mod::get()->getSavedValue<std::vector<std::vector<int>>>("sp-" + key);
+}
+
+// one page for each of the three most played start positions
+static std::vector<std::string> startPosPages(std::string const& key) {
+    std::map<int, std::vector<int>> starts;
+    for (auto& r : loadStartRuns(key)) {
+        if (r.size() == 2) starts[r[0]].push_back(r[1]);
+    }
+    std::vector<std::pair<size_t, int>> order;
+    for (auto& [start, ends] : starts) order.push_back({ends.size(), start});
+    std::sort(order.rbegin(), order.rend());
+    if (order.size() > 3) order.resize(3);
+
+    auto modes = Mod::get()->getSavedValue<std::vector<std::string>>("modes-" + key);
+    modes.resize(20);
+    std::vector<std::string> pages;
+    for (auto& [tries, start] : order) {
+        auto& ends = starts[start];
+        int furthest = *std::max_element(ends.begin(), ends.end());
+        int sections[21] = {};
+        for (int e : ends) sections[std::clamp(e / 5, 0, 20)]++;
+        int worst = 0;
+        for (int i = 1; i < 20; i++) if (sections[i] > sections[worst]) worst = i;
+
+        auto page = fmt::format("Start pos at {}%: {} runs, furthest {}%.\n\n", start, tries, furthest);
+        if (tries < 5) {
+            page += "Do at least 5 runs from here so I can spot the problem.";
+        } else if (sections[20] * 2 >= static_cast<int>(tries)) {
+            page += "You beat it from here at least half the time. Move your start pos earlier and link it.";
+        } else if (sections[worst] == 0) {
+            page += "You get to the end sometimes. Aim to do it 3 times in a row.";
+        } else {
+            page += fmt::format("You usually die at {}-{}%. ", worst * 5, worst * 5 + 5);
+            page += modes[worst].empty() ? std::string("Drill that spot in practice mode first.") : howTo(modes[worst]);
+        }
+        pages.push_back(page);
+    }
+    return pages;
+}
+
+// answers that use the player's own runs; empty if the question isn't about them
+static std::string dataReply(std::string const& q) {
+    auto has = [&](char const* word) { return q.find(word) != std::string::npos; };
+    bool startPos = has("startpos") || has("start pos");
+    bool stats = has(" stats") || has("what should i") || has(" my best") || has("how am i");
+    if (!startPos && !stats) return "";
+
+    auto key = Mod::get()->getSavedValue<std::string>("last-level");
+    if (key.empty()) return "Play a level first, then ask me again.";
+    auto name = Mod::get()->getSavedValue<std::string>("name-" + key);
+
+    if (startPos) {
+        auto pages = startPosPages(key);
+        if (pages.empty()) return "No start pos runs on " + name + " yet. Play a few and ask again.";
+        return name + ": " + pages.front();
+    }
+
+    int ends[21] = {};
+    int reached = 0, best = 0;
+    for (auto& s : Mod::get()->getSavedValue<Sessions>(key)) {
+        for (int p : s) {
+            ends[std::clamp(p / 5, 0, 20)]++;
+            best = std::max(best, p);
+            reached++;
+        }
+    }
+    int total = reached, worst = -1;
+    float worstRate = 0.f;
+    for (int i = 0; i < 20; i++) {
+        if (reached >= 5 && static_cast<float>(ends[i]) / reached > worstRate) {
+            worstRate = static_cast<float>(ends[i]) / reached;
+            worst = i;
+        }
+        reached -= ends[i];
+    }
+    if (worst < 0) return fmt::format("{}: {} runs, best {}%. Do a few more so I can find your weak spot.", name, total, best);
+    return fmt::format(
+        "{}: {} runs, best {}%. Work on {}-{}% next. Put a start pos at {}% and pass it 5 times.",
+        name, total, best, worst * 5, worst * 5 + 5, std::max(0, worst * 5 - 5)
+    );
+}
+
 class $modify(CoachPlayLayer, PlayLayer) {
     struct Fields {
         Sessions sessions;
         bool started = false;
+        int startPercent = 0;
+        int runsThisVisit = 0;
     };
+
+    void resetLevel() {
+        PlayLayer::resetLevel();
+        m_fields->startPercent = this->getCurrentPercentInt();
+    }
+
+    bool startPosRun() {
+        return !m_isPracticeMode && m_isTestMode && !m_level->isPlatformer() && m_fields->startPercent > 0;
+    }
+
+    void recordStartRun(int end) {
+        rememberLevel(m_level);
+        auto key = levelKey(m_level);
+        Mod::get()->setSavedValue<std::string>("last-level", key);
+        auto runs = loadStartRuns(key);
+        runs.push_back({m_fields->startPercent, end});
+        if (runs.size() > 200) runs.erase(runs.begin());
+        Mod::get()->setSavedValue("sp-" + key, runs);
+    }
 
     // Only real runs: no practice, no start pos / testmode, no platformer
     bool tracking() {
@@ -328,6 +436,10 @@ class $modify(CoachPlayLayer, PlayLayer) {
 
     void record(int percent) {
         rememberLevel(m_level);
+        Mod::get()->setSavedValue<std::string>("last-level", levelKey(m_level));
+        if (++m_fields->runsThisVisit % 100 == 0) {
+            coachNotify(fmt::format("{} runs this visit. Stretch your hands!", m_fields->runsThisVisit), 4.f);
+        }
         auto f = m_fields.self();
         if (!f->started) {
             f->sessions = load(m_level);
@@ -346,6 +458,13 @@ class $modify(CoachPlayLayer, PlayLayer) {
         // the game's saved best, read before this death updates it
         int oldBest = m_level->m_normalPercent.value();
         PlayLayer::destroyPlayer(player, object);
+        if (!wasDead && player->m_isDead && startPosRun()) {
+            int end = std::min(this->getCurrentPercentInt(), 99);
+            recordStartRun(end);
+            auto modes = loadModes(m_level);
+            modes[std::clamp(end / 5, 0, 19)] = modeOf(player);
+            Mod::get()->setSavedValue("modes-" + levelKey(m_level), modes);
+        }
         if (!wasDead && player->m_isDead && tracking()) {
             int percent = std::min(this->getCurrentPercentInt(), 99);
             record(percent);
@@ -378,6 +497,7 @@ class $modify(CoachPlayLayer, PlayLayer) {
     }
 
     void levelComplete() {
+        if (startPosRun()) recordStartRun(100);
         if (tracking()) {
             record(100);
             updateDaily(m_level, 100);
@@ -770,7 +890,10 @@ class CoachReview : public Popup {
     void onWalk(CCObject*) {
         auto play = PlayLayer::get();
         if (!play) return;
-        CoachWalkthrough::create(walkthrough(play->m_level))->show();
+        auto pages = walkthrough(play->m_level);
+        auto extra = startPosPages(levelKey(play->m_level));
+        pages.insert(pages.end(), extra.begin(), extra.end());
+        CoachWalkthrough::create(pages)->show();
     }
 
 public:
@@ -823,6 +946,312 @@ class $modify(CoachPauseLayer, PauseLayer) {
 
 // Offline replies. Keys are split by | and match the start of a word.
 // A space after a key means the whole word. First matching topic wins.
+// ===== Extras: graphs, plan, markers, clutch, certificate, achievements, moods, clicks =====
+static std::string lastKey() {
+    return Mod::get()->getSavedValue<std::string>("last-level");
+}
+
+static void unlock(std::string const& name) {
+    auto list = Mod::get()->getSavedValue<std::vector<std::string>>("ach");
+    if (std::find(list.begin(), list.end(), name) != list.end()) return;
+    list.push_back(name);
+    Mod::get()->setSavedValue("ach", list);
+    coachNotify("Achievement: " + name, 4.f);
+}
+
+// most dangerous 5% section, or -1 without enough runs
+static int worstSection(std::string const& key) {
+    int ends[21] = {};
+    int reached = 0;
+    for (auto& s : Mod::get()->getSavedValue<Sessions>(key)) {
+        for (int p : s) {
+            ends[std::clamp(p / 5, 0, 20)]++;
+            reached++;
+        }
+    }
+    int worst = -1;
+    float rate = 0.f;
+    for (int i = 0; i < 20; i++) {
+        if (reached >= 5 && static_cast<float>(ends[i]) / reached > rate) {
+            rate = static_cast<float>(ends[i]) / reached;
+            worst = i;
+        }
+        reached -= ends[i];
+    }
+    return worst;
+}
+
+static std::string planText(std::string const& key) {
+    int w = Mod::get()->getSavedValue<int>("plan-" + key, -1);
+    if (w < 0) {
+        w = worstSection(key);
+        if (w < 0) return "Play a few more runs first, then I'll build your plan.";
+        Mod::get()->setSavedValue<int>("plan-" + key, w);
+    }
+    int lo = w * 5, hi = lo + 5;
+    int part = 0, ending = 0, full = 0;
+    for (auto& r : loadStartRuns(key)) {
+        if (r.size() != 2) continue;
+        if (r[0] <= lo && r[1] >= hi) part++;
+        if (r[0] <= 55 && r[1] >= 100) ending++;
+    }
+    for (auto& s : Mod::get()->getSavedValue<Sessions>(key)) {
+        for (int p : s) if (p >= hi) full++;
+    }
+    if (full >= 3) unlock("Beat your choke spot");
+    auto tick = [](int n, int goal) {
+        return n >= goal ? std::string("<cg>DONE</c>") : fmt::format("{}/{}", n, goal);
+    };
+    return fmt::format(
+        "<cy>Your practice plan</c>\n1. Pass {}-{}% from a start pos: {}\n2. From 55% or earlier to the end: {}\n3. From 0, get past {}%: {}",
+        lo, hi, tick(part, 5), tick(ending, 3), hi, tick(full, 3)
+    );
+}
+
+static std::string achievementText() {
+    auto list = Mod::get()->getSavedValue<std::vector<std::string>>("ach");
+    std::string out = "<cy>Achievements</c>\nGoals: 100 runs in a day, 7-day streak, beat your choke spot, first clear.\n\n";
+    if (list.empty()) return out + "None unlocked yet.";
+    for (auto& a : list) out += "<cg>" + a + "</c>\n";
+    return out;
+}
+
+// mood comes from how the last 10 runs compare with the whole session
+static int mood(std::string const& key) {
+    auto sessions = Mod::get()->getSavedValue<Sessions>(key);
+    if (sessions.empty() || sessions.back().size() < 15) return 0;
+    auto& s = sessions.back();
+    float all = 0.f, recent = 0.f;
+    for (int p : s) all += p;
+    for (size_t i = s.size() - 10; i < s.size(); i++) recent += s[i];
+    all /= s.size();
+    recent /= 10.f;
+    if (recent > all * 1.15f) return 1;
+    if (recent < all * .75f) return -1;
+    return 0;
+}
+
+class CoachGraph : public Popup {
+    CCNode* m_graph = nullptr;
+    bool m_progress = false;
+
+    bool init() {
+        if (!Popup::init(420.f, 260.f)) return false;
+        auto menu = CCMenu::create();
+        menu->setPosition({0.f, 0.f});
+        m_mainLayer->addChild(menu);
+        auto swap = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Switch"), this, menu_selector(CoachGraph::onSwitch)
+        );
+        swap->setPosition({210.f, 25.f});
+        menu->addChild(swap);
+        this->redraw();
+        return true;
+    }
+
+    void label(std::string const& text, CCPoint pos, float scale) {
+        auto node = CCLabelBMFont::create(text.c_str(), "bigFont.fnt");
+        node->setScale(scale);
+        node->setPosition(pos);
+        m_graph->addChild(node);
+    }
+
+    void redraw() {
+        if (m_graph) m_graph->removeFromParent();
+        m_graph = CCNode::create();
+        m_mainLayer->addChild(m_graph);
+        this->setTitle(m_progress ? "Progress (green best, blue average)" : "Where you die");
+        auto sessions = Mod::get()->getSavedValue<Sessions>(lastKey());
+        label("0%", {40.f, 58.f}, .3f);
+
+        if (!m_progress) {
+            int ends[20] = {};
+            int most = 1;
+            for (auto& s : sessions) {
+                for (int p : s) if (p < 100) most = std::max(most, ++ends[std::clamp(p / 5, 0, 19)]);
+            }
+            for (int i = 0; i < 20; i++) {
+                auto bar = CCLayerColor::create({255, 90, 90, 255}, 14.f, 140.f * ends[i] / most);
+                bar->setPosition({40.f + i * 17.f, 70.f});
+                m_graph->addChild(bar);
+            }
+            label("100%", {375.f, 58.f}, .3f);
+            label(fmt::format("Tallest bar: {} deaths", most), {210.f, 220.f}, .35f);
+            return;
+        }
+
+        auto lines = CCDrawNode::create();
+        m_graph->addChild(lines);
+        CCPoint lastBest, lastAvg;
+        int n = 0;
+        for (auto& s : sessions) {
+            if (s.empty()) continue;
+            int best = *std::max_element(s.begin(), s.end());
+            float sum = 0.f;
+            for (int p : s) sum += p;
+            CCPoint b{50.f + n * 35.f, 70.f + best * 1.4f};
+            CCPoint a{50.f + n * 35.f, 70.f + sum / s.size() * 1.4f};
+            lines->drawDot(b, 3.f, {0.f, 1.f, 0.f, 1.f});
+            lines->drawDot(a, 3.f, {.3f, .6f, 1.f, 1.f});
+            if (n > 0) {
+                lines->drawSegment(lastBest, b, 1.f, {0.f, 1.f, 0.f, 1.f});
+                lines->drawSegment(lastAvg, a, 1.f, {.3f, .6f, 1.f, 1.f});
+            }
+            lastBest = b;
+            lastAvg = a;
+            n++;
+        }
+        label("Last 10 sessions", {210.f, 55.f}, .3f);
+    }
+
+    void onSwitch(CCObject*) {
+        m_progress = !m_progress;
+        this->redraw();
+    }
+
+public:
+    static CoachGraph* create() {
+        auto ret = new CoachGraph();
+        if (ret->init()) {
+            ret->autorelease();
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
+};
+
+static void openExtras() {
+    auto key = lastKey();
+    if (key.empty()) {
+        FLAlertLayer::create("Coach", "Play a level first.", "OK")->show();
+        return;
+    }
+    auto cert = Mod::get()->getSavedValue<std::string>("last-cert");
+    if (cert.empty()) cert = "Beat a level from 0% to earn a certificate.";
+    static char const* MOODS[] = {
+        "<cr>Coach is worried.</c> Your recent runs dropped. Take a short break.",
+        "<cy>Coach is calm.</c> Keep stacking good runs.",
+        "<cg>Coach is hyped!</c> Your recent runs are climbing.",
+    };
+    std::vector<std::string> pages = {planText(key), MOODS[mood(key) + 1], cert, achievementText()};
+    CoachWalkthrough::create(pages, "Coach HQ")->show();
+    CoachGraph::create()->show();
+}
+
+class $modify(ExtraPlayLayer, PlayLayer) {
+    struct Fields {
+        std::vector<float> clicks;
+        std::vector<float> bestClicks;
+        int furthest = 0;
+    };
+
+    // ghost markers: red = hardest spot, green = your best
+    void setupHasCompleted() {
+        PlayLayer::setupHasCompleted();
+        auto bar = this->getChildByIDRecursive("progress-bar");
+        if (!bar || m_level->isPlatformer()) return;
+        auto mark = [bar](int percent, ccColor4B color) {
+            auto size = bar->getContentSize();
+            auto line = CCLayerColor::create(color, 2.f, size.height + 6.f);
+            line->setPosition({size.width * percent / 100.f - 1.f, -3.f});
+            bar->addChild(line, 10);
+        };
+        int worst = worstSection(levelKey(m_level));
+        if (worst >= 0) mark(worst * 5, {255, 60, 60, 255});
+        int best = m_level->m_normalPercent.value();
+        if (best > 0 && best < 100) mark(best, {60, 255, 60, 255});
+    }
+
+    void resetLevel() {
+        PlayLayer::resetLevel();
+        m_fields->clicks.clear();
+    }
+
+    void countRun() {
+        auto d = Mod::get()->getSavedValue<std::vector<int>>("count");
+        d.resize(2);
+        if (d[0] != today()) d = {today(), 0};
+        d[1]++;
+        Mod::get()->setSavedValue("count", d);
+        if (d[1] >= 100) unlock("100 runs in a day");
+        if (Mod::get()->getSavedValue<int>("streak") >= 7) unlock("7-day streak");
+        auto first = "first-" + levelKey(m_level);
+        if (Mod::get()->getSavedValue<int>(first) == 0) Mod::get()->setSavedValue<int>(first, today());
+    }
+
+    // compare the last click with the closest click from your furthest run this visit
+    void checkClicks(int percent) {
+        auto f = m_fields.self();
+        if (percent > f->furthest) {
+            f->furthest = percent;
+            f->bestClicks = f->clicks;
+            return;
+        }
+        if (f->clicks.empty() || f->bestClicks.empty()) return;
+        float mine = f->clicks.back();
+        float close = f->bestClicks.front();
+        for (float x : f->bestClicks) if (std::abs(x - mine) < std::abs(close - mine)) close = x;
+        float diff = mine - close;
+        if (percent < 20 || std::abs(diff) < 6.f || std::abs(diff) > 75.f) return;
+        if (!Mod::get()->getSettingValue<bool>("run-ratings")) return;
+        coachNotify(diff < 0 ? "Last click looked early." : "Last click looked late.");
+    }
+
+    void clutch() {
+        auto face = portrait(currentCoach());
+        if (!face) return;
+        auto win = CCDirector::get()->getWinSize();
+        face->setScale(80.f / std::max(face->getContentWidth(), face->getContentHeight()));
+        face->setPosition({win.width - 50.f, win.height - 60.f});
+        this->addChild(face, 1000);
+        face->runAction(CCSequence::create(
+            CCDelayTime::create(1.5f), CCFadeOut::create(.5f), CCRemoveSelf::create(), nullptr
+        ));
+    }
+
+    void destroyPlayer(PlayerObject* player, GameObject* object) {
+        bool wasDead = player->m_isDead;
+        int oldBest = m_level->m_normalPercent.value();
+        PlayLayer::destroyPlayer(player, object);
+        if (wasDead || !player->m_isDead || m_isPracticeMode || m_isTestMode || m_level->isPlatformer()) return;
+        int percent = std::min(this->getCurrentPercentInt(), 99);
+        countRun();
+        checkClicks(percent);
+        if (percent > oldBest && oldBest > 0) clutch();
+    }
+
+    void levelComplete() {
+        if (!m_isPracticeMode && !m_isTestMode && !m_level->isPlatformer()) {
+            countRun();
+            unlock("First clear");
+            auto key = levelKey(m_level);
+            int choke = 0;
+            for (auto& s : Mod::get()->getSavedValue<Sessions>(key)) {
+                for (int p : s) if (p < 100) choke = std::max(choke, p);
+            }
+            int days = today() - Mod::get()->getSavedValue<int>("first-" + key) + 1;
+            auto cert = fmt::format(
+                "<cy>Certificate</c>\n{} beaten!\nAttempts: {}\nWorst choke: {}%\nDays since tracking began: {}",
+                std::string(m_level->m_levelName), m_level->m_attempts.value(), choke, days
+            );
+            Mod::get()->setSavedValue<std::string>("last-cert", cert);
+            coachNotify("Certificate earned! See More in the chat.", 5.f);
+        }
+        PlayLayer::levelComplete();
+    }
+};
+
+class $modify(ClickGameLayer, GJBaseGameLayer) {
+    void handleButton(bool down, int button, bool isPlayer1) {
+        GJBaseGameLayer::handleButton(down, button, isPlayer1);
+        auto play = PlayLayer::get();
+        if (!down || !isPlayer1 || button != 1 || !play || !play->m_player1) return;
+        if (static_cast<GJBaseGameLayer*>(play) != this) return;
+        static_cast<ExtraPlayLayer*>(play)->m_fields->clicks.push_back(play->m_player1->getPositionX());
+    }
+};
+
 struct Topic { char const* keys; std::vector<char const*> replies; };
 static const Topic TOPICS[] = {
     {"mini wave", {"Mini wave is twice as steep. Use tiny taps and keep your eyes a little ahead.", "Learn the click pattern slowly, then trust the rhythm. Overthinking kills mini wave.", "Practice it at a calm moment, not at the end of a long session.", "Aim to stay centered. Mini wave punishes riding the edges."}},
@@ -866,6 +1295,17 @@ static const Topic TOPICS[] = {
     {"hi |hello|hey|yo ", {"Hey! What are we working on today?", "Ready when you are. Which part is giving you trouble?", "Hi! Tell me the game mode or the percent you keep dying at.", "Yo! Ready to fix some runs?"}},
     {"thank|ty ", {"Anytime. Go get that completion.", "You're welcome. Tell me how the next session goes."}},
     {"who |your name", {"I'm your coach. I know practice, game modes and staying calm.", "Your coach. Ask me about the part that keeps killing you."}},
+    {"yes|yea|yep|yeah|sure", {"Nice. What do you want to work on?", "Good. Tell me the part or game mode.", "Alright, what's the level?"}},
+    {"no |nah|nope", {"No problem. What do you want to talk about then?", "That's fine. Tell me when something's giving you trouble."}},
+    {"ok |okay|alright|cool|nice ", {"Cool. Ask me anything about your runs.", "Good. Want your stats? Just say stats."}},
+    {"how are you|how r u|sup |wassup|whats up", {"Ready to coach. How are your runs going?", "Doing good. What are you grinding today?"}},
+    {"lol|lmao|haha|bruh", {"Ha. Alright, back to the grind when you're ready.", "That kind of session, huh?"}},
+    {"good|great|awesome|i did|i beat|beat it|new best|completed", {"Huge! What percent or level was it?", "Great work. Enjoy it, then pick your next goal.", "That's what practice does. What's next?"}},
+    {"bad|sad|suck|trash|terrible|awful", {"One rough session doesn't erase what you've learned.", "Pick one small part and get a clean pass. Start from there."}},
+    {"help|idk|dont know|what do", {"Say stats for your numbers, startpos for start pos advice, or name a game mode.", "Tell me where you die, or ask what you should practice."}},
+    {"why", {"Usually it's timing or nerves. Which one feels closer?", "Check your last few deaths. Were your clicks early or late?"}},
+    {"level|demon|extreme", {"Pick a level a bit above your best completion.", "Which part of it is the hardest for you?"}},
+    {"love|like|favorite", {"Play what you enjoy. You practice more that way.", "Nice. What do you like about it?"}},
 };
 
 static std::string coachReply(std::string const& message) {
@@ -873,6 +1313,9 @@ static std::string coachReply(std::string const& message) {
     static std::mt19937 rng(std::random_device{}());
     auto q = " " + geode::utils::string::toLower(message) + " ";
     for (auto& ch : q) if (std::ispunct(static_cast<unsigned char>(ch))) ch = ' ';
+
+    auto data = dataReply(q);
+    if (!data.empty()) return data;
 
     int count = static_cast<int>(std::size(TOPICS));
     int found = -1;
@@ -888,8 +1331,14 @@ static std::string coachReply(std::string const& message) {
     }
     // "more" repeats the last topic
     if (found < 0 && q.find(" more ") != std::string::npos) found = last;
-    if (found < 0)
-        return "Try asking about wave, duals, straight fly, memory, sightreading, spam, nerves, FPS, demons, warm ups or the editor.";
+    if (found < 0) {
+        static char const* FALLBACKS[] = {
+            "Tell me more. Is it about a level, a game mode or how you're feeling?",
+            "I'm not sure about that one. Try asking for your stats or startpos advice.",
+            "Got it. What part of your runs should we look at?",
+        };
+        return FALLBACKS[rng() % 3];
+    }
     last = found;
     auto& replies = TOPICS[found].replies;
     return replies[rng() % replies.size()];
@@ -943,6 +1392,12 @@ class CoachChat : public Popup {
         levels->getNormalImage()->setScale(.55f);
         daily->setPosition({325.f, 232.f});
         levels->setPosition({382.f, 232.f});
+        auto more = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("More"), this, menu_selector(CoachChat::onMore)
+        );
+        more->getNormalImage()->setScale(.55f);
+        more->setPosition({75.f, 232.f});
+        menu->addChild(more);
         menu->addChild(daily);
         menu->addChild(levels);
         return true;
@@ -954,6 +1409,10 @@ class CoachChat : public Popup {
         m_text->setAnchorPoint({.5f, .5f});
         m_text->setPosition({255.f, 145.f});
         m_mainLayer->addChild(m_text);
+    }
+
+    void onMore(CCObject*) {
+        openExtras();
     }
 
     void onDaily(CCObject*) {
