@@ -170,35 +170,79 @@ static std::string howTo(std::string const& mode) {
     return tip;
 }
 
-// One page per hard part, worst first, then general advice
-static std::vector<std::string> walkthrough(GJGameLevel* level) {
-    int ends[21] = {};
-    int reached = 0;
-    for (auto& s : load(level)) {
+// "map-" holds what you were at every percent, like "mini wave+dual+flipped"
+static std::vector<std::string> loadMap(std::string const& key) {
+    auto map = Mod::get()->getSavedValue<std::vector<std::string>>("map-" + key);
+    map.resize(100);
+    return map;
+}
+
+static std::string modeName(std::string const& entry) {
+    return entry.substr(0, entry.find('+'));
+}
+
+// advice for one exact percent, using only what was recorded on this level
+static std::string percentAdvice(std::string const& key, int pct) {
+    pct = std::clamp(pct, 0, 99);
+    int died = 0, reached = 0;
+    for (auto& s : Mod::get()->getSavedValue<Sessions>(key)) {
         for (int p : s) {
-            ends[std::clamp(p / 5, 0, 20)]++;
-            reached++;
+            if (p >= pct) reached++;
+            if (p == pct) died++;
         }
     }
-    std::vector<std::pair<float, int>> parts;
-    for (int i = 0; i < 20; i++) {
-        if (reached >= 5 && ends[i] > 0) parts.push_back({static_cast<float>(ends[i]) / reached, i});
-        reached -= ends[i];
+    auto map = loadMap(key);
+    auto& here = map[pct];
+    std::string out = fmt::format("<cr>{}%</c>", pct);
+    if (here.empty()) {
+        return out + ": I haven't seen this part yet. Play through it (practice mode counts) and ask again.";
     }
-    std::sort(parts.rbegin(), parts.rend());
-    if (parts.size() > 3) parts.resize(3);
+    auto mode = modeName(here);
+    out += " (" + mode;
+    if (here.find("+dual") != std::string::npos) out += ", dual";
+    if (here.find("+flipped") != std::string::npos) out += ", upside down";
+    out += ")\n";
+    if (died > 0 && reached > 0) {
+        out += fmt::format("Died here {} times ({}% of runs that got here).\n", died, died * 100 / reached);
+    }
+    // a mode change just before this spot
+    for (int i = std::max(1, pct - 4); i <= pct; i++) {
+        if (!map[i].empty() && !map[i - 1].empty() && modeName(map[i]) != modeName(map[i - 1])) {
+            out += fmt::format("At {}% it changes from {} to {}, so plan your first click.\n", i, modeName(map[i - 1]), modeName(map[i]));
+        }
+    }
+    out += howTo(mode) + "\n";
+    if (here.find("+dual") != std::string::npos) out += "Both icons react to one click, so watch the harder side.\n";
 
-    auto modes = loadModes(level);
-    std::vector<std::string> pages;
-    for (auto& [rate, i] : parts) {
-        auto mode = modes[i].empty() ? std::string("unknown mode") : modes[i];
-        pages.push_back(fmt::format(
-            "<cr>{}-{}%</c> ({})\nYou die here {:.0f}% of the time.\n\n{}\n\n<cg>{}</c> {}",
-            i * 5, i * 5 + 5, mode, rate * 100, howTo(mode),
-            voiceOf(currentCoach()).drill, spot(std::max(0, i * 5 - 5), i * 5 + 5)
-        ));
+    // where you clicked on your furthest run
+    std::string clicks;
+    int shown = 0, count = 0;
+    for (int c : Mod::get()->getSavedValue<std::vector<int>>("clk-" + key)) {
+        if (c < pct - 3 || c > pct + 2) continue;
+        count++;
+        if (shown < 8) clicks += fmt::format("{}{}%", shown++ ? ", " : "", c);
     }
-    pages.push_back("<cy>Play better:</c>\nLearn one part at a time.\nLink parts together before full runs.\nTurn up the music and click to the beat.\nTake a short break when you start choking.\nStop on a good run, not a tilted one.");
+    if (count > 0 && Mod::get()->getSavedValue<int>("clk-end-" + key) > pct) {
+        out += fmt::format("Your furthest run clicked {} times from {}% to {}%, at: {}.\n", count, std::max(0, pct - 3), pct + 2, clicks);
+    }
+    out += fmt::format("<cg>Drill:</c> start pos at {}%, get past {}% five times.", std::max(0, pct - 6), std::min(100, pct + 4));
+    return out;
+}
+
+// One page for each of your three deadliest percents, then general advice
+static std::vector<std::string> walkthrough(GJGameLevel* level) {
+    int deaths[100] = {};
+    for (auto& s : load(level)) {
+        for (int p : s) if (p >= 0 && p < 100) deaths[p]++;
+    }
+    std::vector<std::string> pages;
+    for (int n = 0; n < 3; n++) {
+        int top = static_cast<int>(std::max_element(deaths, deaths + 100) - deaths);
+        if (deaths[top] == 0) break;
+        pages.push_back(percentAdvice(levelKey(level), top));
+        for (int i = std::max(0, top - 3); i <= std::min(99, top + 3); i++) deaths[i] = 0;
+    }
+    pages.push_back("<cy>Play better:</c>\nLearn one part at a time.\nLink parts together before full runs.\nTake a short break when you start choking.");
     return pages;
 }
 
@@ -352,12 +396,74 @@ static std::vector<std::string> startPosPages(std::string const& key) {
         } else if (sections[worst] == 0) {
             page += "You get to the end sometimes. Aim to do it 3 times in a row.";
         } else {
-            page += fmt::format("You usually die at {}-{}%. ", worst * 5, worst * 5 + 5);
-            page += modes[worst].empty() ? std::string("Drill that spot in practice mode first.") : howTo(modes[worst]);
+            int exact[101] = {};
+            for (int e : ends) if (e < 100) exact[std::clamp(e, 0, 99)]++;
+            page += percentAdvice(key, static_cast<int>(std::max_element(exact, exact + 100) - exact));
         }
         pages.push_back(page);
     }
     return pages;
+}
+
+static int average(std::vector<int> const& v, size_t from, size_t to) {
+    if (to <= from) return 0;
+    int sum = 0;
+    for (size_t i = from; i < to; i++) sum += v[i];
+    return sum / static_cast<int>(to - from);
+}
+
+// compares the newer half of the runs with the older half
+static std::string trendText(std::vector<int> const& v) {
+    if (v.size() < 10) return "Not enough runs for a trend yet.";
+    int before = average(v, 0, v.size() / 2), now = average(v, v.size() / 2, v.size());
+    if (now >= before + 3) return fmt::format("<cg>Improving:</c> average went from {}% to {}%.", before, now);
+    if (now <= before - 3) return fmt::format("<cr>Slipping:</c> average went from {}% to {}%. Rest or go back to practice.", before, now);
+    return fmt::format("<cy>Steady:</c> average is about {}%.", now);
+}
+
+static std::vector<int> allRuns(std::string const& key) {
+    std::vector<int> runs;
+    for (auto& s : Mod::get()->getSavedValue<std::vector<std::vector<int>>>(key)) {
+        runs.insert(runs.end(), s.begin(), s.end());
+    }
+    return runs;
+}
+
+static std::string zeroSummary(std::string const& key) {
+    auto runs = allRuns(key);
+    if (runs.empty()) return "<cy>From 0%</c>\nNo runs from 0% yet.";
+    auto sorted = runs;
+    std::sort(sorted.begin(), sorted.end());
+    int early = 0, far = 0;
+    for (int p : runs) {
+        if (p < 20) early++;
+        if (p >= 60) far++;
+    }
+    int n = static_cast<int>(runs.size());
+    return fmt::format(
+        "<cy>From 0% overview</c>\nRuns: {}   Best: {}%\nAverage: {}%   Median: {}%\nDied before 20%: {}%\nReached 60%: {}%\n{}",
+        n, sorted.back(), average(runs, 0, runs.size()), sorted[n / 2], early * 100 / n, far * 100 / n, trendText(runs)
+    );
+}
+
+static std::string startSummary(std::string const& key) {
+    std::map<int, std::vector<int>> starts;
+    for (auto& r : loadStartRuns(key)) {
+        if (r.size() == 2) starts[r[0]].push_back(r[1]);
+    }
+    if (starts.empty()) return "<cy>Start pos</c>\nNo start pos runs yet. Play some and check back.";
+    std::string out = "<cy>Start pos overview</c>\n";
+    int weakStart = -1, weakGain = 1000, shown = 0;
+    for (auto& [start, ends] : starts) {
+        int clears = 0;
+        for (int e : ends) if (e >= 100) clears++;
+        int tries = static_cast<int>(ends.size());
+        int gain = std::max(0, average(ends, 0, ends.size()) - start);
+        if (tries >= 5 && clears * 2 < tries && gain < weakGain) { weakGain = gain; weakStart = start; }
+        if (shown++ < 5) out += fmt::format("From {}%: {} runs, +{}% on average, {}% clear rate\n", start, tries, gain, clears * 100 / tries);
+    }
+    if (weakStart >= 0) out += fmt::format("<cr>Weakest:</c> from {}%. Practice that one first.", weakStart);
+    return out;
 }
 
 // answers that use the player's own runs; empty if the question isn't about them
@@ -365,6 +471,26 @@ static std::string dataReply(std::string const& q) {
     auto has = [&](char const* word) { return q.find(word) != std::string::npos; };
     bool startPos = has("startpos") || has("start pos");
     bool stats = has(" stats") || has("what should i") || has(" my best") || has("how am i");
+    // a percent like "i keep dying at 47"
+    int percent = -1;
+    for (size_t i = 0; i < q.size(); i++) {
+        if (!std::isdigit(static_cast<unsigned char>(q[i]))) continue;
+        int v = 0;
+        while (i < q.size() && std::isdigit(static_cast<unsigned char>(q[i]))) v = std::min(1000, v * 10 + (q[i++] - '0'));
+        if (v > 0 && v < 100) percent = v;
+    }
+    bool dying = has(" die") || has(" dying") || has(" stuck") || has(" choke") || has(" choking");
+    bool trend = has("improving") || has("getting better") || has("getting worse") || has("progress");
+    if (has(" daily") || has("challenge")) return dailyText();
+
+    if (dying || trend) {
+        auto last = Mod::get()->getSavedValue<std::string>("last-level");
+        if (!last.empty()) {
+            if (trend) return trendText(allRuns(last));
+            if (percent > 0) return percentAdvice(last, percent);
+            stats = true;
+        }
+    }
     if (!startPos && !stats) return "";
 
     auto key = Mod::get()->getSavedValue<std::string>("last-level");
@@ -400,6 +526,30 @@ static std::string dataReply(std::string const& q) {
         "{}: {} runs, best {}%. Work on {}-{}% next. Put a start pos at {}% and pass it 5 times.",
         name, total, best, worst * 5, worst * 5 + 5, std::max(0, worst * 5 - 5)
     );
+}
+
+// picks a line, never the same one twice in a row
+static std::string newBestText(Coach const& coach, int percent) {
+    static std::mt19937 rng(std::random_device{}());
+    static size_t last = 0;
+    std::string name = coach.name;
+    std::vector<char const*> lines = {
+        "New best!", "You went further than ever!", "Record broken!",
+        "That's new ground!", "Personal record!", "Your furthest yet!"
+    };
+    bool own = false;
+    if (name == "Conix") {
+        own = true;
+        lines = {"NEW BEST?! NO WAY!", "BRO YOU'RE COOKING!", "WAIT WAIT WAIT. HUGE!", "THE CHOKE IS CANCELLED!", "I'M YELLING. NEW BEST!"};
+    } else if (name == "Denni") {
+        own = true;
+        lines = {"New best. You found the rhythm.", "Smooth. That's further than ever.", "The song carried you. New best.", "Clean flow, new record.", "That run sounded right."};
+    }
+    size_t pick = rng() % lines.size();
+    if (pick == last % lines.size()) pick = (pick + 1) % lines.size();
+    last = pick;
+    if (own) return fmt::format("{}: {} {}%", name, lines[pick], percent);
+    return fmt::format("{} {}%", lines[pick], percent);
 }
 
 class $modify(CoachPlayLayer, PlayLayer) {
@@ -470,7 +620,7 @@ class $modify(CoachPlayLayer, PlayLayer) {
             record(percent);
             if (percent > oldBest && oldBest > 0) {
                 auto& coach = currentCoach();
-                auto message = fmt::format("{}: {} {}%", coach.name, voiceOf(coach).best, percent);
+                auto message = newBestText(coach, percent);
                 // remember it so the chat menu can show it too
                 Mod::get()->setSavedValue<std::string>(
                     "last-best", fmt::format("{} (on {})", message, std::string(m_level->m_levelName))
@@ -655,11 +805,11 @@ class CoachWalkthrough : public Popup {
 
     void showPage() {
         if (m_text) m_text->removeFromParent();
-        m_text = TextArea::create(
-            m_pages[m_page], "chatFont.fnt", .7f, 250.f,
-            {.5f, .5f}, 14.f, false
-        );
-        m_text->setPosition({275.f, m_mainLayer->getContentSize().height / 2});
+        // scrolls, so long advice can't cover the buttons
+        auto text = MDTextArea::create(m_pages[m_page], {270.f, 160.f});
+        text->setAnchorPoint({.5f, .5f});
+        text->setPosition({270.f, m_mainLayer->getContentSize().height / 2 + 5.f});
+        m_text = text;
         m_mainLayer->addChild(m_text);
     }
 
@@ -869,16 +1019,22 @@ class CoachReview : public Popup {
         auto menu = CCMenu::create();
         menu->setPosition({0.f, 0.f});
         m_mainLayer->addChild(menu);
-        auto walk = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Walkthrough"), this, menu_selector(CoachReview::onWalk)
+        auto zero = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("From 0%"), this, menu_selector(CoachReview::onWalk)
         );
-        walk->setPosition({size.width / 2 - 60.f, 30.f});
+        auto startPos = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Start Pos"), this, menu_selector(CoachReview::onStartPos)
+        );
         auto stat = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("Stats"), this, menu_selector(CoachReview::onStats)
         );
-        stat->setPosition({size.width / 2 + 80.f, 30.f});
+        for (auto button : {zero, startPos, stat}) button->getNormalImage()->setScale(.7f);
+        zero->setPosition({110.f, 28.f});
+        startPos->setPosition({225.f, 28.f});
+        stat->setPosition({330.f, 28.f});
+        menu->addChild(zero);
+        menu->addChild(startPos);
         menu->addChild(stat);
-        menu->addChild(walk);
         return true;
     }
 
@@ -891,9 +1047,17 @@ class CoachReview : public Popup {
         auto play = PlayLayer::get();
         if (!play) return;
         auto pages = walkthrough(play->m_level);
-        auto extra = startPosPages(levelKey(play->m_level));
-        pages.insert(pages.end(), extra.begin(), extra.end());
-        CoachWalkthrough::create(pages)->show();
+        pages.insert(pages.begin(), zeroSummary(levelKey(play->m_level)));
+        CoachWalkthrough::create(pages, "From 0% analysis")->show();
+    }
+
+    void onStartPos(CCObject*) {
+        auto play = PlayLayer::get();
+        if (!play) return;
+        auto key = levelKey(play->m_level);
+        auto pages = startPosPages(key);
+        pages.insert(pages.begin(), startSummary(key));
+        CoachWalkthrough::create(pages, "Start pos analysis")->show();
     }
 
 public:
@@ -1143,6 +1307,7 @@ class $modify(ExtraPlayLayer, PlayLayer) {
     struct Fields {
         std::vector<float> clicks;
         std::vector<float> bestClicks;
+        std::vector<int> clickPct;
         int furthest = 0;
     };
 
@@ -1166,6 +1331,15 @@ class $modify(ExtraPlayLayer, PlayLayer) {
     void resetLevel() {
         PlayLayer::resetLevel();
         m_fields->clicks.clear();
+        m_fields->clickPct.clear();
+    }
+
+    void saveClicks(int end) {
+        if (m_isPracticeMode || m_level->isPlatformer()) return;
+        auto key = levelKey(m_level);
+        if (end < Mod::get()->getSavedValue<int>("clk-end-" + key)) return;
+        Mod::get()->setSavedValue<int>("clk-end-" + key, end);
+        Mod::get()->setSavedValue("clk-" + key, m_fields->clickPct);
     }
 
     void countRun() {
@@ -1214,6 +1388,7 @@ class $modify(ExtraPlayLayer, PlayLayer) {
         bool wasDead = player->m_isDead;
         int oldBest = m_level->m_normalPercent.value();
         PlayLayer::destroyPlayer(player, object);
+        if (!wasDead && player->m_isDead) saveClicks(this->getCurrentPercentInt());
         if (wasDead || !player->m_isDead || m_isPracticeMode || m_isTestMode || m_level->isPlatformer()) return;
         int percent = std::min(this->getCurrentPercentInt(), 99);
         countRun();
@@ -1222,6 +1397,7 @@ class $modify(ExtraPlayLayer, PlayLayer) {
     }
 
     void levelComplete() {
+        saveClicks(100);
         if (!m_isPracticeMode && !m_isTestMode && !m_level->isPlatformer()) {
             countRun();
             unlock("First clear");
@@ -1249,6 +1425,53 @@ class $modify(ClickGameLayer, GJBaseGameLayer) {
         if (!down || !isPlayer1 || button != 1 || !play || !play->m_player1) return;
         if (static_cast<GJBaseGameLayer*>(play) != this) return;
         static_cast<ExtraPlayLayer*>(play)->m_fields->clicks.push_back(play->m_player1->getPositionX());
+        static_cast<ExtraPlayLayer*>(play)->m_fields->clickPct.push_back(play->getCurrentPercentInt());
+    }
+};
+
+class $modify(MapPlayLayer, PlayLayer) {
+    struct Fields {
+        std::vector<std::string> map;
+        bool changed = false;
+    };
+
+    // note what you are at each percent, in any mode including practice
+    void postUpdate(float dt) {
+        PlayLayer::postUpdate(dt);
+        auto player = m_player1;
+        if (!player || player->m_isDead || !m_level || m_level->isPlatformer()) return;
+        int pct = this->getCurrentPercentInt();
+        if (pct < 0 || pct > 99) return;
+        auto f = m_fields.self();
+        if (f->map.empty()) f->map = loadMap(levelKey(m_level));
+        auto entry = modeOf(player);
+        if (m_gameState.m_isDualMode) entry += "+dual";
+        if (player->m_isUpsideDown) entry += "+flipped";
+        if (f->map[pct] == entry) return;
+        f->map[pct] = entry;
+        f->changed = true;
+    }
+
+    void saveMap() {
+        auto f = m_fields.self();
+        if (!f->changed) return;
+        Mod::get()->setSavedValue("map-" + levelKey(m_level), f->map);
+        f->changed = false;
+    }
+
+    void resetLevel() {
+        this->saveMap();
+        PlayLayer::resetLevel();
+    }
+
+    void levelComplete() {
+        this->saveMap();
+        PlayLayer::levelComplete();
+    }
+
+    void onQuit() {
+        this->saveMap();
+        PlayLayer::onQuit();
     }
 };
 
@@ -1344,6 +1567,12 @@ static std::string coachReply(std::string const& message) {
     return replies[rng() % replies.size()];
 }
 
+static std::string chatTag() {
+    static std::mt19937 rng(std::random_device{}());
+    if (rng() % 5 != 0) return "";
+    return std::string(" ") + voiceOf(currentCoach()).chat;
+}
+
 class CoachChat : public Popup {
     TextInput* m_input = nullptr;
     CCNode* m_text = nullptr;
@@ -1426,7 +1655,7 @@ class CoachChat : public Popup {
     void onSend(CCObject*) {
         std::string message = m_input->getString();
         if (message.empty()) return;
-        this->say("You: " + message + "\n\n" + currentCoach().name + ": " + coachReply(message) + " " + voiceOf(currentCoach()).chat);
+        this->say("You: " + message + "\n\n" + currentCoach().name + ": " + coachReply(message) + chatTag());
         m_input->setString("");
     }
 
