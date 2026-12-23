@@ -434,15 +434,15 @@ static std::string zeroSummary(std::string const& key) {
     if (runs.empty()) return "<cy>From 0%</c>\nNo runs from 0% yet.";
     auto sorted = runs;
     std::sort(sorted.begin(), sorted.end());
-    int early = 0, far = 0;
+    int early = 0, deep = 0;
     for (int p : runs) {
         if (p < 20) early++;
-        if (p >= 60) far++;
+        if (p >= 60) deep++;
     }
     int n = static_cast<int>(runs.size());
     return fmt::format(
         "<cy>From 0% overview</c>\nRuns: {}   Best: {}%\nAverage: {}%   Median: {}%\nDied before 20%: {}%\nReached 60%: {}%\n{}",
-        n, sorted.back(), average(runs, 0, runs.size()), sorted[n / 2], early * 100 / n, far * 100 / n, trendText(runs)
+        n, sorted.back(), average(runs, 0, runs.size()), sorted[n / 2], early * 100 / n, deep * 100 / n, trendText(runs)
     );
 }
 
