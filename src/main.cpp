@@ -657,7 +657,7 @@ class CoachWalkthrough : public Popup {
         if (m_text) m_text->removeFromParent();
         m_text = TextArea::create(
             m_pages[m_page], "chatFont.fnt", .7f, 250.f,
-            {.5f, .5f}, 14.f, false, 0
+            {.5f, .5f}, 14.f, false
         );
         m_text->setPosition({275.f, m_mainLayer->getContentSize().height / 2});
         m_mainLayer->addChild(m_text);
