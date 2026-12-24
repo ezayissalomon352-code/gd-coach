@@ -1781,7 +1781,7 @@ static bool aiOn() {
 
 static web::WebRequest aiRequest(std::string const& message, std::string const& stats, char const* mode) {
     auto req = web::WebRequest();
-    req.timeout(asp::Duration::fromSecs(25));
+    req.timeout(std::chrono::seconds(25));
     req.bodyJSON(matjson::makeObject({
         {"coach", std::string(currentCoach().id)},
         {"message", message},
